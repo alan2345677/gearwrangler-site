@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-11-27",
+ "checkedOn": "2026-11-28",
  "held": [],
  "notRead": [
   {
@@ -16,6 +16,11 @@
    "id": "klymit-static-v2",
    "name": "Klymit Static V2",
    "reason": "no price found on the page"
+  },
+  {
+   "id": "marmot-trestles-elite-eco-30",
+   "name": "Marmot Trestles Elite Eco 30",
+   "reason": "store refused the check (403)"
   },
   {
    "id": "mountainhardwear-phantom-0",
@@ -45,6 +50,11 @@
   {
    "id": "mountainhardwear-mineralking-3",
    "name": "Mountain Hardwear Mineral King 3",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "marmot-tungsten-4p",
+   "name": "Marmot Tungsten 4P",
    "reason": "store refused the check (403)"
   },
   {
@@ -80,7 +90,7 @@
   {
    "id": "montbell-versalite",
    "name": "Montbell Versalite",
-   "reason": "no connection"
+   "reason": "no price found on the page"
   },
   {
    "id": "patagonia-torrentshell-3l",
@@ -90,6 +100,11 @@
   {
    "id": "rei-rainier",
    "name": "REI Co-op Rainier Rain Jacket",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "marmot-precip-eco",
+   "name": "Marmot PreCip Eco",
    "reason": "store refused the check (403)"
   },
   {
@@ -106,11 +121,6 @@
    "id": "mammut-ducan-light",
    "name": "Mammut Ducan Light Hardshell",
    "reason": "store data couldn't be read"
-  },
-  {
-   "id": "salomon-xultra5-mid",
-   "name": "Salomon X Ultra 5 Mid GTX",
-   "reason": "store refused the check (403)"
   },
   {
    "id": "salomon-quest5-gtx",
@@ -181,6 +191,11 @@
    "id": "katadyn-hiker-pro",
    "name": "Katadyn Hiker Pro",
    "reason": "store shows no price"
+  },
+  {
+   "id": "jetboil-flash",
+   "name": "Jetboil Flash",
+   "reason": "no price found on the page"
   },
   {
    "id": "jetboil-stash",
@@ -322,8 +337,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 37,
+  "not_read": 40,
   "not_tracked": 26,
-  "updated": 64
+  "updated": 61
  }
 }
