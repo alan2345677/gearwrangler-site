@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-11-28",
+ "checkedOn": "2026-11-29",
  "held": [],
  "notRead": [
   {
@@ -16,11 +16,6 @@
    "id": "klymit-static-v2",
    "name": "Klymit Static V2",
    "reason": "no price found on the page"
-  },
-  {
-   "id": "marmot-trestles-elite-eco-30",
-   "name": "Marmot Trestles Elite Eco 30",
-   "reason": "store refused the check (403)"
   },
   {
    "id": "mountainhardwear-phantom-0",
@@ -53,11 +48,6 @@
    "reason": "store refused the check (403)"
   },
   {
-   "id": "marmot-tungsten-4p",
-   "name": "Marmot Tungsten 4P",
-   "reason": "store refused the check (403)"
-  },
-  {
    "id": "rei-flashair-2",
    "name": "REI Co-op Flash Air 2 Tent",
    "reason": "store refused the check (403)"
@@ -76,6 +66,11 @@
    "id": "osprey-atmos-ag65",
    "name": "Osprey Atmos AG 65",
    "reason": "store refused the check (403)"
+  },
+  {
+   "id": "deuter-aircontact-core-65-10",
+   "name": "Deuter Aircontact Core 65+10",
+   "reason": "page returned an error (404)"
   },
   {
    "id": "osprey-aether-65",
@@ -100,11 +95,6 @@
   {
    "id": "rei-rainier",
    "name": "REI Co-op Rainier Rain Jacket",
-   "reason": "store refused the check (403)"
-  },
-  {
-   "id": "marmot-precip-eco",
-   "name": "Marmot PreCip Eco",
    "reason": "store refused the check (403)"
   },
   {
@@ -191,11 +181,6 @@
    "id": "katadyn-hiker-pro",
    "name": "Katadyn Hiker Pro",
    "reason": "store shows no price"
-  },
-  {
-   "id": "jetboil-flash",
-   "name": "Jetboil Flash",
-   "reason": "no price found on the page"
   },
   {
    "id": "jetboil-stash",
@@ -337,8 +322,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 40,
+  "not_read": 37,
   "not_tracked": 26,
-  "updated": 61
+  "updated": 64
  }
 }
