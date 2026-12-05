@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-04",
+ "checkedOn": "2026-12-05",
  "held": [],
  "notRead": [
   {
@@ -80,7 +80,7 @@
   {
    "id": "montbell-versalite",
    "name": "Montbell Versalite",
-   "reason": "no connection"
+   "reason": "no price found on the page"
   },
   {
    "id": "patagonia-torrentshell-3l",
