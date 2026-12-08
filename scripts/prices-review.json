@@ -108,11 +108,6 @@
    "reason": "store data couldn't be read"
   },
   {
-   "id": "salomon-xultra5-mid",
-   "name": "Salomon X Ultra 5 Mid GTX",
-   "reason": "store refused the check (403)"
-  },
-  {
    "id": "salomon-quest5-gtx",
    "name": "Salomon Quest 5 GTX",
    "reason": "store refused the check (403)"
@@ -322,8 +317,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 37,
+  "not_read": 36,
   "not_tracked": 26,
-  "updated": 64
+  "updated": 65
  }
 }
