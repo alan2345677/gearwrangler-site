@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-06",
+ "checkedOn": "2026-12-08",
  "held": [],
  "notRead": [
   {
@@ -60,17 +60,12 @@
   {
    "id": "gregory-baltoro-75",
    "name": "Gregory Baltoro 75",
-   "reason": "page returned an error (307)"
+   "reason": "no price found on the page"
   },
   {
    "id": "osprey-atmos-ag65",
    "name": "Osprey Atmos AG 65",
    "reason": "store refused the check (403)"
-  },
-  {
-   "id": "deuter-aircontact-core-65-10",
-   "name": "Deuter Aircontact Core 65+10",
-   "reason": "page returned an error (404)"
   },
   {
    "id": "osprey-aether-65",
@@ -80,7 +75,7 @@
   {
    "id": "gregory-paragon-60",
    "name": "Gregory Paragon 60",
-   "reason": "page returned an error (307)"
+   "reason": "no price found on the page"
   },
   {
    "id": "montbell-versalite",
@@ -327,8 +322,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 38,
+  "not_read": 37,
   "not_tracked": 26,
-  "updated": 63
+  "updated": 64
  }
 }
