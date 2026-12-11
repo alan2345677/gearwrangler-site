@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-10",
+ "checkedOn": "2026-12-11",
  "held": [],
  "notRead": [
   {
@@ -30,7 +30,7 @@
   {
    "id": "exped-terra-15",
    "name": "Exped Terra 15",
-   "reason": "no connection"
+   "reason": "no price found on the page"
   },
   {
    "id": "rei-halfdome-3plus",
@@ -66,6 +66,11 @@
    "id": "osprey-atmos-ag65",
    "name": "Osprey Atmos AG 65",
    "reason": "store refused the check (403)"
+  },
+  {
+   "id": "deuter-aircontact-core-65-10",
+   "name": "Deuter Aircontact Core 65+10",
+   "reason": "page returned an error (404)"
   },
   {
    "id": "osprey-aether-65",
@@ -106,11 +111,6 @@
    "id": "mammut-ducan-light",
    "name": "Mammut Ducan Light Hardshell",
    "reason": "store data couldn't be read"
-  },
-  {
-   "id": "salomon-xultra5-mid",
-   "name": "Salomon X Ultra 5 Mid GTX",
-   "reason": "store refused the check (403)"
   },
   {
    "id": "salomon-quest5-gtx",
