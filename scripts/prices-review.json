@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-13",
+ "checkedOn": "2026-12-14",
  "held": [],
  "notRead": [
   {
@@ -111,11 +111,6 @@
    "id": "mammut-ducan-light",
    "name": "Mammut Ducan Light Hardshell",
    "reason": "store data couldn't be read"
-  },
-  {
-   "id": "salomon-xultra5-mid",
-   "name": "Salomon X Ultra 5 Mid GTX",
-   "reason": "store refused the check (403)"
   },
   {
    "id": "salomon-quest5-gtx",
@@ -327,8 +322,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 38,
+  "not_read": 37,
   "not_tracked": 26,
-  "updated": 63
+  "updated": 64
  }
 }
