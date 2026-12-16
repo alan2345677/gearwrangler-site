@@ -120,6 +120,38 @@ begin
   j := public.set_trip_features('zz-check-a', '{"oneOnOne":true}');
   if (j = '{}'::jsonb and not (public.my_trip('zz-check-a')->'trip' ? 'features')) is not true then raise exception 'Check failed: %', 'VFs can turn sections back on'; end if;
 
+  -- Gear photos: participants add their own; only they and their trip's staff see them.
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
+  update public.members set gear_photos = jsonb_build_object(
+      'bag', jsonb_build_object(
+        'gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/bag-gear-1797425954184.jpg', 'at', '2026-12-16T10:00:00.000Z'),
+        'tag', jsonb_build_object('path', 'zz-check-a/' || m_p2 || '/bag-tag-1797425954184.jpg')),
+      'pad', jsonb_build_object('gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/bag-gear-1797425954184.jpg')),
+      'tent', jsonb_build_object('gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/tent-gear-1797425954184.jpg')))
+    where id = m_p1;
+  j := (select gear_photos from public.trip_members('zz-check-a') where id = m_p1);
+  if (j = jsonb_build_object('bag', jsonb_build_object('gear', jsonb_build_object(
+        'path', 'zz-check-a/' || m_p1 || '/bag-gear-1797425954184.jpg', 'at', '2026-12-16T10:00:00.000Z')))) is not true then raise exception 'Check failed: %', 'participants can add photos of their own gear, and only from their own folder'; end if;
+  update public.members set gear_photos = '{"bag":{"gear":{"path":"x.jpg"}}}' where id = m_p2;
+  get diagnostics n = row_count;
+  if (n = 0) is not true then raise exception 'Check failed: %', 'participants can''t change someone else''s gear photos'; end if;
+  if (public.can_use_gear_photo('zz-check-a/' || m_p1 || '/bag-gear-1.jpg', true)) is not true then raise exception 'Check failed: %', 'participants can upload to their own folder'; end if;
+  if (public.can_use_gear_photo('zz-check-a/' || m_p2 || '/bag-gear-1.jpg', false)) is not false then raise exception 'Check failed: %', 'participants can''t see each other''s gear photos'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p2)::text, true), set_config('role', 'authenticated', true);
+  if ((select gear_photos from public.trip_members('zz-check-a') where id = m_p1) is null) is not true then raise exception 'Check failed: %', 'the crew doesn''t see someone''s gear photos'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_b)::text, true), set_config('role', 'authenticated', true);
+  if (public.can_use_gear_photo('zz-check-a/' || m_p1 || '/bag-gear-1.jpg', false)) is not false then raise exception 'Check failed: %', 'other trips can''t see gear photos'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+  if ((select gear_photos from public.trip_members('zz-check-a') where id = m_p1) ? 'bag') is not true then raise exception 'Check failed: %', 'staff see participants'' gear photos'; end if;
+  if (public.can_use_gear_photo('zz-check-a/' || m_p1 || '/bag-gear-1.jpg', false)) is not true then raise exception 'Check failed: %', 'staff can open participants'' gear photos'; end if;
+  if (public.can_use_gear_photo('zz-check-a/' || m_p1 || '/bag-gear-1.jpg', true)) is not false then raise exception 'Check failed: %', 'staff can''t upload or delete participants'' gear photos'; end if;
+  update public.members set gear_photos = null where id = m_p1;
+  if ((select gear_photos from public.trip_members('zz-check-a') where id = m_p1) ? 'bag') is not true then raise exception 'Check failed: %', 'staff can''t remove participants'' gear photos'; end if;
+  perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
+  if ((select not public from storage.buckets where id = 'gear-photos')) is not true then raise exception 'Check failed: %', 'the gear-photos bucket exists and is private'; end if;
+  if ((select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'gear\_photos\_%') = 4) is not true then raise exception 'Check failed: %', 'gear photo storage has its rules'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+
   -- Messages.
   perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
   insert into public.messages (trip_id, author_id, author_name, author_role, text)
