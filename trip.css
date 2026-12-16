@@ -194,6 +194,17 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .packing-actions{ display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; }
 .packing-actions:empty{ display:none; }
 .packing-actions .gear-actions, .packing-actions .gear-photos{ margin-top:8px; }
+.item-review{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:6px; font-size:13px; }
+.ir{ font-weight:700; padding:2px 8px; border-radius:999px; }
+.ir.ok{ background:#DCE8D5; color:#2F4A27; }
+.ir.fix{ background:#F3D9CE; color:#7A3B1F; }
+.ir.changed{ background:#EFE6C8; color:#5C4620; }
+.ir-note{ color:#7A3B1F; flex-basis:100%; }
+.ir-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.ir-actions .btn{ width:auto; min-height:32px; padding:4px 12px; font-size:12.5px; border-radius:999px; margin:0; }
+.fix-form{ flex-basis:100%; }
+.fix-form .button-row .btn{ width:auto; }
+.review-tally{ margin:14px 0 4px; font-size:14px; }
 .preset-row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:6px 0 4px; }
 .preset-row .btn{ width:auto; margin:0; }
 .tg-typed .form-error:empty{ display:none; }

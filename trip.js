@@ -485,7 +485,7 @@ const MyTrip = (() => {
       error:'', notice:'', msgTab:'board', thread:null, open:null, editing:false, loaded:false,
       checked:false, user:null, authMode:'signin', email:'', busy:false, travelEdit:false, infoEdit:false, editMsg:null, manage:null,
       admin:false, adminTrips:[], adminEdit:null, adminPanel:null, adminDraft:null, admins:[], adminError:'',
-      myTrips:[], adminName:'', gearDraft:null, photoBusy:null, gearEdit:null,
+      myTrips:[], adminName:'', gearDraft:null, photoBusy:null, gearEdit:null, fixEdit:null,
       // Super admins viewing a trip as one of its participants: { realId, asId }, read-only.
       preview:null, previewPick:false };
   }
@@ -672,9 +672,125 @@ const MyTrip = (() => {
   }
   // Typed in by name, not in GearWrangler's list, and no numbers from the tag: only staff can judge it.
   const unrated = entry => !!(entry && entry.custom && !entry.specs && !entry.level);
+  // ---------- Staff checks, item by item ----------
+  // review.items: { <item>: { s:'ok'|'fix', note, sig, by, at } }. sig fingerprints the item (what's
+  // saved for it and its photos) when checked, so a change after the check shows up.
+  function shortHash(str){
+    let h = 5381;
+    for(let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  function itemSig(member, key){
+    const g = (member.gear || {})[key];
+    const ph = (member.gearPhotos || {})[key] || {};
+    const part = !g ? '-' : /^x-/.test(key) ? [g.name || '', hasPacked(member, key) ? 1 : 0].join(':')
+      : [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : '', g.typed ? g.name : ''].join(':');
+    return shortHash([part, (ph.gear || {}).path || '', (ph.tag || {}).path || ''].join('|'));
+  }
+  function reviewKeys(member){
+    const check = gearCheck(member);
+    return (check ? check.rows.map(r => r.cat) : []).concat(packingItems().map(x => x.key));
+  }
+  function itemReview(member, key){
+    const r = member.review && member.review.items && member.review.items[key];
+    if(!r) return { state:'wait' };
+    if(r.sig !== itemSig(member, key)) return { state:'changed', r };
+    return { state:r.s === 'ok' ? 'ok' : 'fix', r };
+  }
+  function itemTally(member){
+    const t = { ok:0, fix:0, changed:0, wait:0, total:0 };
+    reviewKeys(member).forEach(k => { t[itemReview(member, k).state]++; t.total++; });
+    return t;
+  }
+  function itemReviewHtml(member, key, staff){
+    const ir = itemReview(member, key);
+    const r = ir.r;
+    const line = ir.state === 'ok' ? `<span class="ir ok">✓ OK${r.by ? ` · ${esc(r.by)}` : ''}</span>`
+      : ir.state === 'fix' ? `<span class="ir fix">Needs a fix${r.by ? ` · ${esc(r.by)}` : ''}</span>${r.note ? `<span class="ir-note">“${esc(r.note)}”</span>` : ''}`
+      : ir.state === 'changed' ? `<span class="ir changed">Changed since ${esc(r.by || 'staff')} checked it</span>` : '';
+    if(!staff) return line ? `<div class="item-review">${line}</div>` : '';
+    if(s.fixEdit === member.id + ':' + key) return `<div class="item-review">${line}<div class="fix-form">
+        <label class="plan-label" for="fixNote">What needs fixing? <span class="optional">(they'll see this)</span></label>
+        <input type="text" class="search-box" id="fixNote" maxlength="300" autocomplete="off" value="${esc(ir.state === 'fix' && r.note || '')}" placeholder="Bring 3 pairs, not 2.">
+        <div class="button-row"><button class="btn small" onclick="MyTrip.saveFix('${member.id}','${key}')">Save</button>
+        <button class="btn secondary small" onclick="MyTrip.openFix(null)">Cancel</button></div></div></div>`;
+    return `<div class="item-review">${line}<span class="ir-actions">
+      ${ir.state !== 'ok' ? `<button class="btn secondary small" onclick="MyTrip.checkItem('${member.id}','${key}','ok')">OK</button>` : ''}
+      <button class="btn secondary small" onclick="MyTrip.openFix('${member.id}','${key}')">${ir.state === 'fix' ? 'Edit note' : 'Needs a fix'}</button>
+      ${ir.state === 'ok' || ir.state === 'fix' ? `<button class="link-btn-plain" onclick="MyTrip.checkItem('${member.id}','${key}',null)">Undo</button>` : ''}
+    </span></div>`;
+  }
+  // Saves the staff check; the overall status follows from the items.
+  async function saveItemChecks(member, items, note){
+    const old = member.review || {};
+    const review = { items, note:note !== undefined ? note : (old.note || ''), byId:s.me.id, byName:s.me.name,
+      at:new Date().toISOString(), gearSig:TripData.gearSig(member.gear) };
+    const copy = Object.assign({}, member, { review });
+    const t = itemTally(copy);
+    review.status = t.fix ? 'changes' : t.total && t.ok === t.total ? 'verified' : 'partial';
+    await TripData.saveMember(s.trip.id, copy);
+    s.fixEdit = null;
+    await refresh();
+    render();
+  }
+  const itemsOf = m => JSON.parse(JSON.stringify((m.review && m.review.items) || {}));
+  function checkItem(memberId, key, status){
+    const m = s.members.find(x => x.id === memberId);
+    if(!m || s.busy) return;
+    const items = itemsOf(m);
+    if(status) items[key] = { s:status, sig:itemSig(m, key) }; else delete items[key];
+    return saveItemChecks(m, items);
+  }
+  function openFix(memberId, key){
+    s.fixEdit = memberId ? memberId + ':' + key : null;
+    render();
+    const el = document.getElementById('fixNote');
+    if(el) el.focus();
+  }
+  function saveFix(memberId, key){
+    const m = s.members.find(x => x.id === memberId);
+    if(!m) return;
+    const items = itemsOf(m);
+    items[key] = { s:'fix', note:val('fixNote'), sig:itemSig(m, key) };
+    return saveItemChecks(m, items);
+  }
+  async function markAllOk(memberId){
+    const m = s.members.find(x => x.id === memberId);
+    if(!m) return;
+    const keys = reviewKeys(m);
+    const check = gearCheck(m);
+    const short = check ? check.rows.filter(r => !r.ok && !r.unknown).length : 0;
+    const fixes = keys.filter(k => itemReview(m, k).state === 'fix').length;
+    const notes = [short ? `${short} that the site says may not meet the need` : '', fixes ? `${fixes} marked “Needs a fix”` : ''].filter(Boolean);
+    if(notes.length && !confirm(`This includes ${notes.join(' and ')}. Mark everything OK anyway?`)) return;
+    const items = itemsOf(m);
+    keys.forEach(k => { if(itemReview(m, k).state !== 'ok') items[k] = { s:'ok', sig:itemSig(m, k) }; });
+    await saveItemChecks(m, items);
+    s.notice = `Everything on ${esc(m.name)}'s list is marked OK.`;
+    render();
+  }
+  async function saveReviewNote(memberId){
+    const m = s.members.find(x => x.id === memberId);
+    if(!m) return;
+    await saveItemChecks(m, itemsOf(m), val('note-' + memberId));
+    s.notice = `Note saved for ${esc(m.name)}.`;
+    render();
+  }
+  function tallyText(t){
+    return [t.ok ? `${t.ok} OK` : '', t.fix ? `${t.fix} need${t.fix === 1 ? 's' : ''} a fix` : '', t.changed ? `${t.changed} changed` : '',
+      t.wait ? `${t.wait} not checked` : ''].filter(Boolean).join(' · ');
+  }
+
   function reviewState(member){
     const r = member.review;
     if(!r) return { key:'wait', label:'Not checked yet' };
+    if(r.items){
+      const t = itemTally(member);
+      if(t.fix) return { key:'warn', label:'Changes requested' };
+      if(t.changed) return { key:'changed', label:'Changed since checked' };
+      if(t.total && t.ok === t.total) return { key:'ok', label:'Verified' };
+      return { key:'wait', label:t.ok ? `Checked ${t.ok} of ${t.total}` : 'Not checked yet' };
+    }
     if(r.gearSig !== TripData.gearSig(member.gear)) return { key:'changed', label:'Changed since checked' };
     return r.status === 'verified' ? { key:'ok', label:'Verified' } : { key:'warn', label:'Changes requested' };
   }
@@ -690,6 +806,7 @@ const MyTrip = (() => {
         <div class="check-body"><div class="check-cat">${esc(gearLabel(r.cat))}</div>
         <div class="check-name">${r.entry ? esc(r.entry.name) : 'Nothing added'}</div>
         ${r.problem ? `<div class="check-problem">${esc(r.problem)}</div>` : ''}
+        ${member ? itemReviewHtml(member, r.cat, photos === 'staff') : ''}
         ${r.unknown ? `<div class="check-unknown">${edit ? 'Not in GearWrangler’s list, so your staff will check it. Photos help.' : 'Not in GearWrangler’s list, so the site can’t check it. See the photos.'}</div>` : ''}
         ${edit ? gearActionsHtml(r) : ''}
         ${edit && s.gearEdit === r.cat ? gearEditorHtml(r) : ''}
@@ -951,7 +1068,7 @@ const MyTrip = (() => {
   function go(view){
     s.view = viewOn(view) ? view : 'home';
     s.notice = '';
-    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.error = ''; s.gearEdit = null;
+    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.error = ''; s.gearEdit = null; s.fixEdit = null;
     render();
     const tabs = document.querySelector('.trip-tabs');
     if(tabs && view !== 'home') tabs.scrollIntoView({ block:'start' });
@@ -1325,7 +1442,8 @@ const MyTrip = (() => {
       <div class="review-head"><strong>Staff check</strong>${chip(review)}</div>
       ${me.review && me.review.note && review.key !== 'changed' ? `<p class="review-note">“${esc(me.review.note)}”<span class="review-by">${esc(me.review.byName)} · ${esc(stamp(me.review.at))}</span></p>` : ''}
       ${review.key === 'changed' ? `<p class="fine-print">You changed your gear after ${esc(me.review.byName)} checked it. They'll take another look.</p>` : ''}
-      ${review.key === 'wait' ? `<p class="fine-print">Your Venture Fellows and guides can see this list.</p>` : ''}
+      ${me.review && me.review.items ? (t => `<p class="fine-print">${t.fix ? `<strong>${t.fix} item${t.fix === 1 ? ' needs' : 's need'} a fix.</strong> See the notes below. ` : ''}Your staff have checked ${t.ok + t.fix} of ${t.total} items.</p>`)(itemTally(me)) : ''}
+      ${review.key === 'wait' && !(me.review && me.review.items) ? `<p class="fine-print">Your Venture Fellows and guides can see this list and check each item.</p>` : ''}
     </div>`;
     const copyable = kitToCopy();
     if(copyable) html += `<div class="review-card"><p class="fine-print" style="margin-top:0;">You have ${copyable} item${copyable === 1 ? '' : 's'} in GearWrangler's My gear.</p>
@@ -1382,6 +1500,7 @@ const MyTrip = (() => {
           <div class="check-body"><div class="check-name">${edit ? `<label for="pk-${x.key}">${esc(x.name)}</label>` : esc(x.name)}</div>
           ${x.notes ? `<div class="check-cat packing-notes">${esc(x.notes)}</div>` : ''}
           ${info && info.name ? `<div class="packed-text">${edit ? 'You’re bringing' : 'Bringing'}: ${esc(info.name)}</div>` : ''}
+          ${itemReviewHtml(member, x.key, mode === 'staff')}
           ${edit && s.gearEdit === x.key ? `<div class="trip-gear-editor">
               <label class="plan-label" for="pkText">What you're bringing <span class="optional">(brand, model, or a note)</span></label>
               <input type="text" class="search-box" id="pkText" maxlength="120" autocomplete="off" value="${esc((info && info.name) || '')}">
@@ -1458,15 +1577,17 @@ const MyTrip = (() => {
       let body = '';
       if(isOpen){
         body = `<div class="member-detail">
-          ${check && check.total ? checkListHtml(check, m, 'view') : ''}
-          ${packingListHtml(m, 'view')}
-          ${m.gearUpdatedAt ? `<p class="fine-print">Last changed ${esc(stamp(m.gearUpdatedAt))}.</p>` : ''}
-          ${m.review ? `<p class="fine-print">Last check: ${esc(m.review.status === 'verified' ? 'verified' : 'changes requested')} by ${esc(m.review.byName)}, ${esc(stamp(m.review.at))}${m.review.note ? `: “${esc(m.review.note)}”` : ''}</p>` : ''}
-          <label class="plan-label" for="note-${m.id}">Note to ${esc(m.name)} <span class="optional">(optional)</span></label>
-          <textarea id="note-${m.id}" class="trip-textarea" maxlength="500" placeholder="Bring a warmer bag, or borrow one."></textarea>
+          <p class="fine-print">Check each item: <strong>OK</strong>, or <strong>Needs a fix</strong> with a note they'll see.</p>
+          ${check && check.total ? checkListHtml(check, m, 'staff') : ''}
+          ${packingListHtml(m, 'staff')}
+          <div class="review-tally"><strong>Your check:</strong> ${esc(tallyText(itemTally(m)) || 'nothing to check yet')}</div>
+          ${m.gearUpdatedAt ? `<p class="fine-print">${esc(m.name)} last changed their gear ${esc(stamp(m.gearUpdatedAt))}.</p>` : ''}
+          ${m.review && !m.review.items ? `<p class="fine-print">Earlier check: ${esc(m.review.status === 'verified' ? 'verified' : 'changes requested')} by ${esc(m.review.byName)}, ${esc(stamp(m.review.at))}.</p>` : ''}
+          <label class="plan-label" for="note-${m.id}">Note to ${esc(m.name)} <span class="optional">(optional, about their whole list)</span></label>
+          <textarea id="note-${m.id}" class="trip-textarea" maxlength="500" placeholder="Looks great. Borrow a puffy from the gear closet if you need one.">${esc((m.review && m.review.note) || '')}</textarea>
           <div class="button-row">
-            <button class="btn small" onclick="MyTrip.review('${m.id}','verified')">Mark verified</button>
-            <button class="btn secondary small" onclick="MyTrip.review('${m.id}','changes')">Ask for changes</button>
+            <button class="btn small" onclick="MyTrip.markAllOk('${m.id}')">Mark everything OK</button>
+            <button class="btn secondary small" onclick="MyTrip.saveReviewNote('${m.id}')">Save note</button>
           </div></div>`;
       }
       return `<div class="member-card${isOpen ? ' open' : ''}">
@@ -2729,27 +2850,6 @@ const MyTrip = (() => {
     s.open = memberId;
     go('gear');
   }
-  async function review(memberId, status){
-    const member = s.members.find(m => m.id === memberId);
-    if(!member) return;
-    const note = val('note-' + memberId);
-    if(status === 'changes' && !note){
-      s.notice = 'Add a note so they know what to change.';
-      render();
-      const el = document.getElementById('note-' + memberId);
-      if(el) el.focus();
-      return;
-    }
-    const check = gearCheck(member);
-    if(status === 'verified' && check && check.met < check.total &&
-      !confirm(`The site's check found ${check.total - check.met} item${check.total - check.met === 1 ? '' : 's'} that may not meet the need. Verify anyway?`)) return;
-    member.review = { status, note, byId:s.me.id, byName:s.me.name, at:new Date().toISOString(), gearSig:TripData.gearSig(member.gear) };
-    await TripData.saveMember(s.trip.id, member);
-    await refresh();
-    s.open = null;
-    s.notice = status === 'verified' ? `${esc(member.name)}'s gear is verified.` : `Changes requested from ${esc(member.name)}.`;
-    render();
-  }
   function msgTab(tab){
     s.msgTab = tab;
     if(tab === 'board') s.thread = null;
@@ -3023,7 +3123,7 @@ const MyTrip = (() => {
   // Anything that changes the trip is refused while viewing as a participant (ro).
   return { init, open, go, authMode, authSubmit, join:guard(join), createProfile:guard(createProfile), startOver, signOut,
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
-    toggle, openMember, review:ro(guard(review)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
+    toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
     copy, dataReady, usePackingPreset, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,

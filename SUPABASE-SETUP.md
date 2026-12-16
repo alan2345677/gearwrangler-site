@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 164 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 166 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -105,6 +105,12 @@ Each participant adds their gear inside their expedition, in **My expedition →
 
 If someone already planned gear in GearWrangler's My gear, their trip offers a one-time **Copy them to this trip**. After that, the two don't affect each other.
 
+## Staff gear checks, item by item
+
+In **Gear check**, staff open a participant and check each item, both the gear the site rates and the packing list. They mark each one **OK**, or **Needs a fix** with a note the participant sees. **Mark everything OK** does the rest in one click, and there's room for one note about the whole list. Each item's check shows who made it.
+
+The person's status follows from the items: **Verified** when every item is OK, **Changes requested** if any needs a fix, **Changed since checked** if they changed an item (or its photos) after it was checked, and otherwise **Checked 5 of 30**. Only the items they changed need another look. Shop stays on the gear GearWrangler rates; packing list items have none.
+
 ## Photos of gear and tags
 
 In **My gear**, participants can add two photos for each piece of gear the site checks (one of the gear and one of its tag) and one photo for each packing list item. The tag is the label with the model, size, or temperature rating. Their staff see the photos in **Gear check**, under that person, and can tap one to open it full size. The Gear check list also says how many photos each person has added.
@@ -132,7 +138,7 @@ These rules are enforced by the database, so nobody can get around them from the
 - Participants see their crew's names, not each other's gear, staff checks, or 1-1s.
 - Private messages are visible only to that participant and the trip's staff.
 - You can edit or delete your own messages, and nobody else's. Edited messages say "edited".
-- Only a trip's own staff can verify gear, and the check is signed with their real name.
+- Only a trip's own staff can check gear, and each item's check is signed with the real name of whoever made it.
 - Flights: you always see your own, and your trip's staff see everyone's. The rest of the crew sees yours only if you tick "Show my flights to my crew".
 - Only a trip's own staff can change its Trip info (meeting point, airport, notes), and the edit is signed with their name.
 - After 10 wrong codes in an hour, that account can't try more codes until the hour is up.
