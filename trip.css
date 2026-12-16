@@ -185,6 +185,8 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .fit-note.ok{ color:#2F4A27; }
 .fit-note.warn{ color:#8A4B1F; }
 .tg-typed{ margin-top:14px; }
+.pack-check{ width:24px; height:24px; margin:1px 0 0; flex-shrink:0; accent-color:#2F4A27; cursor:pointer; }
+.packing-list label{ cursor:pointer; }
 .packing-list li.todo .check-mark{ background:none; border:1.5px solid var(--line); }
 .packing-list .check-name{ font-size:14.5px; }
 .packing-notes{ font-weight:400; margin-top:2px; }
