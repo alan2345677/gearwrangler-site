@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 149 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 161 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -94,6 +94,14 @@ Some trips don't need every section. A trip's **Venture Fellows** can turn off *
 
 A section that's off disappears for everyone on the trip: its tab, and its reminders on Home. Nothing is deleted: turn it back on and people's flights and 1-1 times are still there.
 
+## Photos of gear and tags
+
+In **My gear**, participants can add two photos for each piece of gear on the trip's list: one of the gear and one of its tag (the label with the model, size, or temperature rating). Their staff see the photos in **Gear check**, under that person, and can tap one to open it full size. The Gear check list also says how many photos each person has added.
+
+The photos are private. They're kept in the **gear-photos** storage bucket, which isn't public: only the participant and their trip's staff (Venture Fellows, guides, and admins on the trip) can open them, through links that stop working after an hour. Only the participant can add, replace, or remove their own. Photos are shrunk to at most 2000 pixels before upload.
+
+Removing someone from a trip doesn't delete their photos. To clear them, delete their folder in **Storage → gear-photos → (trip id)**. Deleting a trip: also delete its folder there.
+
 ## Day to day
 
 - **New trip:** Manage trips → Add a trip.
@@ -101,7 +109,7 @@ A section that's off disappears for everyone on the trip: its tab, and its remin
 - **New admin:** Manage trips → Add an admin. **Remove one:** the Remove button next to them. Nobody can remove themselves, so there's always at least one admin.
 - **Who's on a trip:** Table Editor → `members`.
 - **Remove someone from a trip:** delete their row in `members`. They can rejoin only with the code.
-- **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone. If it had its own photo, also delete its folder in **Storage → trip-photos**.
+- **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone. If it had its own photo, also delete its folder in **Storage → trip-photos**, and its folder in **Storage → gear-photos**.
 - **Someone forgot their password:** they click "Forgot password?" on the sign-in screen.
 
 ## What the rules guarantee
@@ -122,4 +130,5 @@ These rules are enforced by the database, so nobody can get around them from the
 - Managing people (Crew tab → **Manage**): super admins on a trip can rename anyone, change their role, remove them, and delete any message. A trip's Venture Fellows can do the same, but only to participants and guides. Nobody can do this to themselves or make someone an admin. Removed people can rejoin with the code, starting fresh.
 - New codes need at least 8 characters, including a number, and can't match any other trip's code.
 - Only a trip's Venture Fellows and super admins can turn its 1-1s or Travel off and on.
+- Gear photos: only the participant and their trip's staff can see them, and only the participant can add, replace, or delete them.
 - Only super admins can change a trip's photo or gear list. Only people on a trip see its gear list. Photos are public to anyone with their link.

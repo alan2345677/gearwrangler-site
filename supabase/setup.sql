@@ -35,6 +35,9 @@
 --     Nobody can make themselves an admin: the first one is added here, by hand.
 --   - A trip's Venture Fellows and super admins can turn off sections a trip doesn't need
 --     (1-1s, and Travel: flights and sharing them). Turning one off hides it; nothing is deleted.
+--   - Participants can add a photo of each piece of gear and of its tag, for their staff's
+--     gear check. They go in the private "gear-photos" bucket: only that participant and
+--     their trip's staff can see them, and only the participant can add or delete them.
 --   - Super admins can give a trip its own photo and its own gear list. Photos go in the
 --     public "trip-photos" storage bucket (anyone with the link can see a photo; only super
 --     admins can upload, replace, or delete one). A trip's gear list replaces the site's
@@ -125,6 +128,11 @@ alter table public.trips add column if not exists gear_list jsonb
 -- Empty = everything on.
 alter table public.trips add column if not exists features jsonb
   check (features is null or pg_column_size(features) < 500);
+-- Added Dec 2026: photos of a participant's gear and its tags, for the staff check.
+--   { "bag": { "gear": { path, at }, "tag": { path, at } }, ... }
+--   path is <trip id>/<member id>/<kind of gear>-<gear|tag>-<number>.jpg in the gear-photos bucket.
+alter table public.members add column if not exists gear_photos jsonb
+  check (gear_photos is null or pg_column_size(gear_photos) < 6000);
 
 alter table public.trips         enable row level security;
 alter table public.members       enable row level security;
@@ -293,7 +301,7 @@ drop function if exists public.trip_members(text);
 create function public.trip_members(p_trip text)
 returns table (id uuid, name text, about text, role text, booking_url text, gear jsonb,
                gear_updated_at timestamptz, review jsonb, one_on_one jsonb, joined_at timestamptz,
-               travel jsonb, travel_shared boolean)
+               travel jsonb, travel_shared boolean, gear_photos jsonb)
 language sql stable security definer set search_path = '' as $$
   select m.id, m.name, m.about, m.role,
     case when m.role <> 'participant' then m.booking_url end,
@@ -303,7 +311,8 @@ language sql stable security definer set search_path = '' as $$
     case when x.full then m.one_on_one end,
     m.joined_at,
     case when x.full or m.travel_shared then m.travel end,
-    m.travel_shared
+    m.travel_shared,
+    case when x.full then m.gear_photos end
   from public.members m
   cross join lateral (select (m.user_id = auth.uid() or public.is_staff(p_trip)) as full) x
   where m.trip_id = p_trip and public.my_member_id(p_trip) is not null
@@ -327,6 +336,31 @@ language sql immutable set search_path = '' as $$
     'arrive', public.clean_leg(case when jsonb_typeof(t->'arrive') = 'object' then t->'arrive' end),
     'depart', public.clean_leg(case when jsonb_typeof(t->'depart') = 'object' then t->'depart' end)
   )), '{}'::jsonb)
+$$;
+
+-- Gear photos, tidied: only the kinds of gear the site checks, and only files in this
+-- participant's own folder, named the way the website names them.
+create or replace function public.clean_gear_photo(f jsonb, p_trip text, p_member uuid, p_cat text, p_kind text) returns jsonb
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(f) = 'object'
+      and left(f->>'path', length(p_trip || '/' || p_member::text || '/' || p_cat || '-' || p_kind || '-'))
+          = p_trip || '/' || p_member::text || '/' || p_cat || '-' || p_kind || '-'
+      and substr(f->>'path', length(p_trip || '/' || p_member::text || '/' || p_cat || '-' || p_kind || '-') + 1) ~ '^[0-9]{10,16}\.jpg$'
+    then jsonb_strip_nulls(jsonb_build_object('path', f->>'path',
+      'at', case when coalesce(f->>'at', '') ~ '^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$' then f->>'at' end))
+  end
+$$;
+create or replace function public.clean_gear_photos(p jsonb, p_trip text, p_member uuid) returns jsonb
+language sql immutable set search_path = '' as $$
+  select nullif(coalesce(jsonb_object_agg(c.cat, c.v), '{}'::jsonb), '{}'::jsonb)
+  from (
+    select k.cat, jsonb_strip_nulls(jsonb_build_object(
+      'gear', public.clean_gear_photo(p->k.cat->'gear', p_trip, p_member, k.cat, 'gear'),
+      'tag',  public.clean_gear_photo(p->k.cat->'tag', p_trip, p_member, k.cat, 'tag'))) as v
+    from unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp', 'baselayer', 'rainpants']) as k(cat)
+    where jsonb_typeof(p) = 'object' and jsonb_typeof(p->k.cat) = 'object'
+  ) c
+  where c.v <> '{}'::jsonb
 $$;
 
 -- Trip info, filled in by the trip's staff: where and when to meet, which airport to fly
@@ -658,6 +692,33 @@ begin
   return clean;
 end $$;
 
+-- Gear photos: a private bucket. Files go in <trip id>/<member id>/. The participant can add,
+-- replace, and delete their own; they and their trip's staff can see them (through short-lived
+-- links the website asks for). Nobody else can.
+create or replace function public.can_use_gear_photo(p_name text, p_write boolean) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.members m
+    where m.trip_id = split_part(p_name, '/', 1) and m.id::text = split_part(p_name, '/', 2)
+      and (m.user_id = auth.uid() or (not p_write and public.is_staff(m.trip_id))))
+$$;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('gear-photos', 'gear-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists gear_photos_select on storage.objects;
+create policy gear_photos_select on storage.objects for select to authenticated
+  using (bucket_id = 'gear-photos' and public.can_use_gear_photo(name, false));
+drop policy if exists gear_photos_insert on storage.objects;
+create policy gear_photos_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'gear-photos' and public.can_use_gear_photo(name, true));
+drop policy if exists gear_photos_update on storage.objects;
+create policy gear_photos_update on storage.objects for update to authenticated
+  using (bucket_id = 'gear-photos' and public.can_use_gear_photo(name, true))
+  with check (bucket_id = 'gear-photos' and public.can_use_gear_photo(name, true));
+drop policy if exists gear_photos_delete on storage.objects;
+create policy gear_photos_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'gear-photos' and public.can_use_gear_photo(name, true));
+
 -- The photo bucket. Public, so photos load without signing in (anyone with a photo's link can
 -- see it). Only super admins can upload, replace, or delete, and only images up to 5 MB.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -770,6 +831,7 @@ begin
     new.booking_url := nullif(trim(coalesce(new.booking_url, '')), '');
     new.travel := public.clean_travel(new.travel);
     new.travel_shared := coalesce(new.travel_shared, false);
+    new.gear_photos := public.clean_gear_photos(new.gear_photos, old.trip_id, old.id);
     return new;
   end if;
 
@@ -890,6 +952,8 @@ revoke execute on function
   public.manage_update_member(uuid, text, text, text),
   public.members_guard(), public.messages_fill(), public.messages_edit(),
   public.clean_leg(jsonb), public.clean_travel(jsonb), public.set_trip_info(text, jsonb),
+  public.clean_gear_photo(jsonb, text, uuid, text, text), public.clean_gear_photos(jsonb, text, uuid),
+  public.can_use_gear_photo(text, boolean),
   public.is_admin(), public.admin_only(), public.check_new_codes(text, text, text), public.admin_trips(),
   public.admin_add_trip(text, text, text, date, date, text, text, text),
   public.admin_update_trip(text, text, text, date, date, text, text, text),
@@ -900,7 +964,7 @@ revoke execute on function
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
   public.join_trip(text, text, text, text, text, jsonb), public.my_trip(text), public.my_trips(), public.trip_members(text),
-  public.set_trip_info(text, jsonb),
+  public.set_trip_info(text, jsonb), public.can_use_gear_photo(text, boolean),
   public.admin_join_trip(text, text), public.admin_join_all(text), public.admin_leave_trip(text),
   public.can_manage(text, text), public.manage_remove_member(uuid), public.manage_update_member(uuid, text, text, text),
   public.is_admin(), public.admin_trips(),

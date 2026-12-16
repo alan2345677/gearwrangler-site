@@ -280,7 +280,8 @@ const LiveTripData = (() => {
   // Database rows, in the shape the screens expect.
   const memberOf = r => ({ id:r.id, name:r.name, about:r.about || '', role:r.role, bookingUrl:r.booking_url || '',
     gear:r.gear || {}, gearUpdatedAt:r.gear_updated_at || null, review:r.review || null,
-    oneOnOne:r.one_on_one || null, joinedAt:r.joined_at, travel:r.travel || null, travelShared:!!r.travel_shared });
+    oneOnOne:r.one_on_one || null, joinedAt:r.joined_at, travel:r.travel || null, travelShared:!!r.travel_shared,
+    gearPhotos:r.gear_photos || null });
   const messageOf = r => ({ id:r.id, at:r.at, authorId:r.author_id, authorName:r.author_name,
     authorRole:r.author_role, text:r.text, thread:r.thread, editedAt:r.edited_at || null });
 
@@ -337,6 +338,36 @@ const LiveTripData = (() => {
         one_on_one:m.oneOnOne || null, review:m.review || null,
         travel:m.travel || null, travel_shared:!!m.travelShared
       }).eq('id', m.id));
+    },
+    // Photos of your gear and its tags, for the staff check. Private: the gear-photos bucket only
+    // lets you add or delete in your own folder, and only you and your trip's staff can open them.
+    // kind is 'gear' or 'tag'. Returns your saved photos.
+    async setGearPhoto(tripId, memberId, photos, cat, kind, blob){
+      const path = `${tripId}/${memberId}/${cat}-${kind}-${Date.now()}.jpg`;
+      const bucket = sb().storage.from('gear-photos');
+      await run(bucket.upload(path, blob, { contentType:'image/jpeg', upsert:false }));
+      const next = JSON.parse(JSON.stringify(photos || {}));
+      const old = next[cat] && next[cat][kind] && next[cat][kind].path;
+      next[cat] = Object.assign({}, next[cat], { [kind]:{ path, at:new Date().toISOString() } });
+      let rows;
+      try{ rows = await run(sb().from('members').update({ gear_photos:next }).eq('id', memberId).select('gear_photos')); }
+      catch(e){ bucket.remove([path]).catch(() => {}); throw e; }
+      if(old) bucket.remove([old]).catch(e => console.error(e));
+      return rows && rows[0] ? rows[0].gear_photos : next;
+    },
+    async removeGearPhoto(tripId, memberId, photos, cat, kind){
+      const next = JSON.parse(JSON.stringify(photos || {}));
+      const old = next[cat] && next[cat][kind] && next[cat][kind].path;
+      if(next[cat]){ delete next[cat][kind]; if(!Object.keys(next[cat]).length) delete next[cat]; }
+      await run(sb().from('members').update({ gear_photos:Object.keys(next).length ? next : null }).eq('id', memberId));
+      if(old) sb().storage.from('gear-photos').remove([old]).catch(e => console.error(e));
+    },
+    // Links that work for an hour, for photos you're allowed to see. Returns { path: url }.
+    async gearPhotoUrls(paths){
+      const data = await run(sb().storage.from('gear-photos').createSignedUrls(paths, 3600));
+      const out = {};
+      (data || []).forEach(d => { if(d && d.signedUrl && !d.error) out[d.path] = d.signedUrl; });
+      return out;
     },
     // Your own messages only (messages_update / messages_delete in setup.sql). The database
     // quietly skips anyone else's, so an empty result means it wasn't yours.
@@ -452,7 +483,7 @@ const MyTrip = (() => {
       error:'', notice:'', msgTab:'board', thread:null, open:null, editing:false, loaded:false,
       checked:false, user:null, authMode:'signin', email:'', busy:false, travelEdit:false, infoEdit:false, editMsg:null, manage:null,
       admin:false, adminTrips:[], adminEdit:null, adminPanel:null, adminDraft:null, admins:[], adminError:'',
-      myTrips:[], adminName:'', gearDraft:null,
+      myTrips:[], adminName:'', gearDraft:null, photoBusy:null,
       // Super admins viewing a trip as one of its participants: { realId, asId }, read-only.
       preview:null, previewPick:false };
   }
@@ -512,6 +543,7 @@ const MyTrip = (() => {
       if(as && as.role === 'participant') s.me = as;
       else { s.preview = null; s.notice = 'That person is no longer a participant, so the preview ended.'; }
     } else s.preview = null;
+    loadPhotoLinks();
   }
 
   // The trip itself (its trip info can change while you're here). Live only.
@@ -645,15 +677,97 @@ const MyTrip = (() => {
     const cls = state.key === 'ok' ? 'ok' : state.key === 'warn' ? 'warn' : 'wait';
     return `<span class="chip ${cls}">${esc(state.label)}</span>`;
   }
-  function checkListHtml(check){
+  // member and photos: whose gear photos to show, and 'edit' (yours) or 'view' (staff, or a preview).
+  function checkListHtml(check, member, photos){
     return `<ul class="check-list">` + check.rows.map(r => `<li class="${r.ok ? 'ok' : 'warn'}">
         <span class="check-mark" aria-hidden="true">${r.ok ? '✓' : '✗'}</span>
-        <div><div class="check-cat">${esc(gearLabel(r.cat))}</div>
+        <div class="check-body"><div class="check-cat">${esc(gearLabel(r.cat))}</div>
         <div class="check-name">${r.entry ? esc(r.entry.name) : 'Nothing added'}</div>
-        ${r.problem ? `<div class="check-problem">${esc(r.problem)}</div>` : ''}</div>
+        ${r.problem ? `<div class="check-problem">${esc(r.problem)}</div>` : ''}
+        ${member && photos ? gearPhotosHtml(member, r.cat, photos) : ''}</div>
         <span class="sr-only">${r.ok ? 'Meets the need' : 'Does not meet the need'}</span>
       </li>`).join('') + `</ul>`;
   }
+  // ---------- Gear photos: a photo of each item and of its tag, for the staff check ----------
+  // Private (the gear-photos bucket in setup.sql). Shown through links that work for an hour.
+  const PHOTO_KINDS = [['gear', 'Photo of the gear', 'Gear'], ['tag', 'Photo of the tag', 'Tag']];
+  const photoLinks = {};  // path -> { url, at }
+  const photoCount = m => Object.values(m.gearPhotos || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
+  function gearPhotosHtml(member, cat, mode){
+    if(!TripData.setGearPhoto) return '';  // the demo has nowhere to keep photos
+    const mine = (member.gearPhotos || {})[cat] || {};
+    const edit = mode === 'edit';
+    const picker = (cat, kind, text) => `<input type="file" accept="image/*" class="sr-only" onchange="MyTrip.uploadGearPhoto('${cat}','${kind}',this)" aria-label="${esc(text)}">`;
+    const slots = PHOTO_KINDS.map(([kind, label, short]) => {
+      const photo = mine[kind];
+      const busy = s.photoBusy === cat + '-' + kind;
+      if(busy) return `<span class="photo-add busy" role="status">Uploading…</span>`;
+      if(photo && photo.path){
+        const link = photoLinks[photo.path];
+        return `<div class="photo-slot">
+          <a class="gear-photo" data-photo-path="${esc(photo.path)}" target="_blank" rel="noopener"${link ? ` href="${esc(link.url)}"` : ''}>
+            <img alt="${esc(short + ': ' + gearLabel(cat) + ', ' + member.name)}"${link ? ` src="${esc(link.url)}"` : ''}></a>
+          <span class="photo-slot-label">${short}${photo.at ? ` · ${esc(shortStamp(photo.at))}` : ''}</span>
+          ${edit ? `<span class="photo-slot-actions"><label class="link-btn-plain">Replace${picker(cat, kind, 'Replace ' + label.toLowerCase())}</label>
+            <button class="link-btn-plain" onclick="MyTrip.removeGearPhoto('${cat}','${kind}')">Remove</button></span>` : ''}</div>`;
+      }
+      return edit ? `<label class="photo-add">+ ${label}${picker(cat, kind, label + ': ' + gearLabel(cat))}</label>` : '';
+    }).join('');
+    return slots ? `<div class="gear-photos">${slots}</div>` : '';
+  }
+  function shortStamp(iso){
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+  }
+  // Fetch links for photos that don't have one yet (or soon expire), then fill them in on the page.
+  async function loadPhotoLinks(){
+    if(!TripData.gearPhotoUrls) return;
+    const now = Date.now();
+    const want = [];
+    s.members.forEach(m => Object.values(m.gearPhotos || {}).forEach(c => Object.values(c || {}).forEach(p => {
+      if(p && p.path && (!photoLinks[p.path] || now - photoLinks[p.path].at > 50 * 60000)) want.push(p.path);
+    })));
+    if(!want.length) return;
+    try{
+      const urls = await TripData.gearPhotoUrls(want);
+      Object.keys(urls).forEach(path => { photoLinks[path] = { url:urls[path], at:now }; });
+    }catch(e){ console.error('Could not load gear photos', e); return; }
+    showPhotoLinks();
+  }
+  // Without re-drawing the page, so nothing being typed is lost.
+  function showPhotoLinks(){
+    document.querySelectorAll('[data-photo-path]').forEach(a => {
+      const link = photoLinks[a.getAttribute('data-photo-path')];
+      if(!link) return;
+      a.href = link.url;
+      const img = a.querySelector('img');
+      if(img && img.getAttribute('src') !== link.url) img.src = link.url;
+    });
+  }
+  async function uploadGearPhoto(cat, kind, input){
+    const file = input && input.files && input.files[0];
+    if(!file || s.busy || s.photoBusy || !s.me) return;
+    if(file.size > 40 * 1024 * 1024){ s.notice = 'That photo is too big. Pick one under 40 MB.'; render(); return; }
+    s.photoBusy = cat + '-' + kind; s.notice = '';
+    render();
+    try{
+      const blob = await shrinkPhoto(file);
+      s.me.gearPhotos = await TripData.setGearPhoto(s.trip.id, s.me.id, s.me.gearPhotos, cat, kind, blob);
+    } finally { s.photoBusy = null; }
+    await refresh();
+    s.notice = `${kind === 'tag' ? 'Tag photo' : 'Photo'} added for your ${esc(gearLabel(cat).toLowerCase())}. Your staff can see it.`;
+    render();
+  }
+  async function removeGearPhoto(cat, kind){
+    if(s.busy || !s.me || !confirm('Remove this photo? Your staff won’t see it anymore.')) return;
+    s.busy = true;
+    try{ await TripData.removeGearPhoto(s.trip.id, s.me.id, s.me.gearPhotos, cat, kind); }
+    finally{ s.busy = false; }
+    await refresh();
+    s.notice = 'Photo removed.';
+    render();
+  }
+
   function lastThreadMessage(memberId){
     const thread = s.messages.filter(m => m.thread === memberId);
     return thread.length ? thread[thread.length - 1] : null;
@@ -702,6 +816,7 @@ const MyTrip = (() => {
     else if(s.step === 'admin') el.innerHTML = adminHtml();
     else if(s.step === 'trips') el.innerHTML = tripsHtml();
     else el.innerHTML = shellHtml();
+    showPhotoLinks();
   }
 
   // Plain-language versions of what the server says.
@@ -711,7 +826,7 @@ const MyTrip = (() => {
     if(e && e.plain) return msg;  // written for people already (plainError)
     if(msg === 'too_many') return 'Too many wrong codes. Wait an hour, then try again.';
     if(/bucket not found/i.test(msg) || code === 'PGRST202' || /could not find the function/i.test(msg)) return 'The database needs updating: run the latest supabase/setup.sql in Supabase, then try again.';
-    if(/row-level security|unauthorized/i.test(msg)) return 'Only super admins can do that.';
+    if(/row-level security|unauthorized/i.test(msg)) return "You don't have permission to do that. Try signing out and back in.";
     if(/payload too large|exceeded the maximum allowed size/i.test(msg)) return 'That photo is too big. Try another one.';
     if(msg === 'not_yours') return "That message couldn't be changed. It may already be deleted. You can only change your own.";
     if(/invalid login credentials/i.test(msg)) return "That email and password don't match.";
@@ -1059,7 +1174,8 @@ const MyTrip = (() => {
       ${review.key === 'changed' ? `<p class="fine-print">You changed your gear after ${esc(me.review.byName)} checked it. They'll take another look.</p>` : ''}
       ${review.key === 'wait' ? `<p class="fine-print">Your Venture Fellows and guides can see this list.</p>` : ''}
     </div>`;
-    html += checkListHtml(check);
+    if(TripData.setGearPhoto) html += `<p class="fine-print">Add a photo of each item and its tag, so your staff can check it. Only you and your trip's staff can see them.</p>`;
+    html += checkListHtml(check, me, previewing() ? 'view' : 'edit');
     html += `<button class="btn" style="margin-top:16px;" onclick="${previewing() ? 'MyTrip.readOnly()' : `openMyGearForTrip('${esc(exp.id)}')`}">Add or change gear</button>
       <p class="fine-print">Uses My gear: search, tag photo, or pick what it's good for. Changes show up here for your staff.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
     return html + gearExtrasHtml(exp.gearNeeds);
@@ -1086,11 +1202,13 @@ const MyTrip = (() => {
       const state = reviewState(m);
       const added = Object.keys(m.gear || {}).length;
       const isOpen = s.open === m.id;
-      const summary = !added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`;
+      const photos = photoCount(m);
+      const summary = (!added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`)
+        + (photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : '');
       let body = '';
       if(isOpen){
         body = `<div class="member-detail">
-          ${check && check.total ? checkListHtml(check) : ''}
+          ${check && check.total ? checkListHtml(check, m, 'view') : ''}
           ${m.gearUpdatedAt ? `<p class="fine-print">Last changed ${esc(stamp(m.gearUpdatedAt))}.</p>` : ''}
           ${m.review ? `<p class="fine-print">Last check: ${esc(m.review.status === 'verified' ? 'verified' : 'changes requested')} by ${esc(m.review.byName)}, ${esc(stamp(m.review.at))}${m.review.note ? `: “${esc(m.review.note)}”` : ''}</p>` : ''}
           <label class="plan-label" for="note-${m.id}">Note to ${esc(m.name)} <span class="optional">(optional)</span></label>
@@ -2630,6 +2748,7 @@ const MyTrip = (() => {
     openManage:ro(openManage), cancelManage, saveManage:ro(guard(saveManage)), manageRemove:ro(guard(manageRemove)),
     readOnly, openPreview, closePreviewPick, previewAs:guard(previewAs), exitPreview:guard(exitPreview), adminPreview:guard(adminPreview),
     adminPhoto, pickPhoto, photoCredit, adminSavePhoto:guard(adminSavePhoto), adminClearPhoto:guard(adminClearPhoto),
+    uploadGearPhoto:ro(guard(uploadGearPhoto)), removeGearPhoto:ro(guard(removeGearPhoto)),
     saveSections:guard(saveSections), adminSections, adminSaveSections:guard(adminSaveSections),
     adminGear, readGearDraft, adminSaveGear:guard(adminSaveGear), adminClearGear:guard(adminClearGear),
     openAdmin:guard(openAdmin), leaveAdmin:guard(leaveAdmin), joinWithCode, adminEdit, adminCancel,
