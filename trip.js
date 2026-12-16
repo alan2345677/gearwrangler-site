@@ -41,12 +41,16 @@ const DemoTripData = (() => {
   const newId = prefix => prefix + '-' + Math.random().toString(36).slice(2, 10);
 
   // A fingerprint of someone's gear, so a staff check can tell when it has changed.
+  // Kinds of gear added later (after the first six) count only once someone adds one, so adding
+  // a new kind to the site doesn't mark everyone's earlier staff check as changed.
   function gearSig(gear){
     gear = gear || {};
-    return PERSONAL_GEAR.map(cat => {
+    const parts = PERSONAL_GEAR.map(cat => {
       const g = gear[cat];
       return g ? [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : ''].join(':') : '-';
-    }).join('|');
+    });
+    while(parts.length > 6 && parts[parts.length - 1] === '-') parts.pop();
+    return parts.join('|');
   }
 
   // Product ids from index.html's lists, turned into saved-gear entries.
@@ -151,7 +155,7 @@ const DemoTripData = (() => {
   }
   function tripView(t, role){
     const view = { id:t.id, expeditionId:t.expeditionId, code:t.code, starts:t.starts, fallback:t.fallback,
-      info:(data().info || {})[t.id] || null };
+      info:(data().info || {})[t.id] || null, features:(data().features || {})[t.id] || null };
     if(role === 'staff') view.staffCode = t.staffCode;
     return view;
   }
@@ -235,6 +239,15 @@ const DemoTripData = (() => {
       d.info[tripId] = Object.keys(clean).length ? Object.assign(clean, { byName, at:new Date().toISOString() }) : null;
       save();
       return clone(d.info[tripId]);
+    },
+    async setTripFeatures(tripId, features){
+      const d = data();
+      d.features = d.features || {};
+      const off = {};
+      ['oneOnOne', 'travel'].forEach(k => { if(features[k] === false) off[k] = false; });
+      d.features[tripId] = Object.keys(off).length ? off : null;
+      save();
+      return clone(off);
     },
     reset(){
       db = null;
@@ -335,6 +348,8 @@ const LiveTripData = (() => {
       const rows = await run(sb().from('messages').delete().eq('id', id).select('id'));
       if(!rows || !rows.length) throw new Error('not_yours');
     },
+    // The trip's VFs and super admins only (set_trip_features in setup.sql). Returns what's off.
+    async setTripFeatures(tripId, features){ return (await run(sb().rpc('set_trip_features', { p_trip:tripId, p_features:features }))) || {}; },
     // Staff only; the database signs it with their name (set_trip_info in setup.sql).
     async setTripInfo(tripId, info){
       return run(sb().rpc('set_trip_info', { p_trip:tripId, p_info:info }));
@@ -527,6 +542,15 @@ const MyTrip = (() => {
     if(e){ estimates.set(e.id, e.gearNeeds || null); e.gearNeeds = list; }
   }
   const hasList = () => !!(s.trip && s.trip.gearList);
+
+  // ---------- Sections a trip can turn off ----------
+  // A trip's Venture Fellows and super admins can turn off 1-1s and Travel (set_trip_features
+  // in setup.sql). Off only hides them: anything already saved stays.
+  const SECTIONS = [['oneOnOne', '1-1s', 'Booking a short call with a Venture Fellow before the trip.', 'oneonone'],
+    ['travel', 'Travel', 'Flights: everyone adds theirs, and can share them with the crew.', 'travel']];
+  const sectionOn = (key, trip) => { trip = trip || s.trip; return !(trip && trip.features && trip.features[key] === false); };
+  const viewOn = view => !SECTIONS.some(([key, , , v]) => v === view && !sectionOn(key));
+  const canSetSections = () => !s.preview && !!s.me && (s.me.role === 'vf' || s.admin);
   const listWord = () => hasList() ? 'the gear list' : 'our estimate';
 
   // ---------- Small helpers ----------
@@ -658,7 +682,7 @@ const MyTrip = (() => {
     showScreen('trip');
   }
   function go(view){
-    s.view = view;
+    s.view = viewOn(view) ? view : 'home';
     s.notice = '';
     s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.error = '';
     render();
@@ -800,8 +824,8 @@ const MyTrip = (() => {
           ${staff ? `
           <label class="plan-label" for="tripRole">Your role</label>
           <select id="tripRole" class="owned-select full"><option value="vf">Venture Fellow</option><option value="guide">Guide</option></select>
-          <label class="plan-label" for="tripBooking">1-1 booking link <span class="optional">(optional, Calendly or Google)</span></label>
-          <input id="tripBooking" class="search-box" type="url" maxlength="300" placeholder="https://calendly.com/your-name">` : ''}
+          ${sectionOn('oneOnOne') ? `<label class="plan-label" for="tripBooking">1-1 booking link <span class="optional">(optional, Calendly or Google)</span></label>
+          <input id="tripBooking" class="search-box" type="url" maxlength="300" placeholder="https://calendly.com/your-name">` : ''}` : ''}
           ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
           <button class="btn" onclick="MyTrip.createProfile()">Join trip</button>
           ${!staff && hasMyGear() ? `<p class="fine-print">The gear in My gear comes with you, so your staff can check it.</p>` : ''}
@@ -824,7 +848,7 @@ const MyTrip = (() => {
     const big = s.view === 'home';
     const staff = isStaff(s.me);
     const tabs = [['home', 'Home'], ['info', 'Trip info'], ['gear', staff ? 'Gear check' : 'My gear'], ['travel', 'Travel'],
-      ['crew', 'Crew'], ['messages', 'Messages'], ['oneonone', '1-1']];
+      ['crew', 'Crew'], ['messages', 'Messages'], ['oneonone', '1-1']].filter(([key]) => viewOn(key));
     let countdown = '';
     if(big && s.trip.starts){
       const d = daysUntil(s.trip.starts);
@@ -834,14 +858,15 @@ const MyTrip = (() => {
     const needsLook = staff ? participants().filter(m => reviewState(m).key !== 'ok' && Object.keys(m.gear || {}).length).length : 0;
     const waiting = staff ? participants().filter(m => awaitingReply(m.id)).length : 0;
     const badge = { gear:needsLook, messages:waiting };
+    const crowded = !s.preview && (s.admin || s.myTrips.length > 1);  // phones: room for the buttons
     const navButtons = s.preview
       ? `<button class="trip-signout" onclick="MyTrip.exitPreview()">Exit preview</button>`
-      : `${s.admin ? `<button class="trip-signout" onclick="MyTrip.openPreview()">View as participant</button>` : ''}
-            ${s.myTrips.length > 1 ? `<button class="trip-signout" onclick="MyTrip.openTrips()">Switch trip</button>` : ''}
+      : `${s.admin ? `<button class="trip-signout" onclick="MyTrip.openPreview()" aria-label="View as participant"><span class="hide-sm">View as participant</span><span class="show-sm">Preview</span></button>` : ''}
+            ${s.myTrips.length > 1 ? `<button class="trip-signout" onclick="MyTrip.openTrips()">Switch<span class="hide-sm"> trip</span></button>` : ''}
             ${s.admin ? `<button class="trip-signout" onclick="MyTrip.openAdmin()">Admin</button>` : ''}
             <button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button>`;
     return `<div class="trip-shell${s.preview ? ' previewing' : ''}">${demoBar()}${previewBarHtml()}
-      <header class="trip-hero${big ? ' big' : ''}" ${photo ? `style="background-image:url('${cssUrl(photo.file)}')"` : ''}>
+      <header class="trip-hero${big ? ' big' : ''}${crowded ? ' crowded' : ''}" ${photo ? `style="background-image:url('${cssUrl(photo.file)}')"` : ''}>
         <div class="trip-hero-overlay"></div>
         <nav class="trip-nav">
           <span class="trip-nav-link" onclick="goToHero()">← Handbook</span>
@@ -921,6 +946,7 @@ const MyTrip = (() => {
     window.scrollTo({ top:0 });
   }
   function viewHtml(staff){
+    if(!viewOn(s.view)) s.view = 'home';  // its section was turned off
     if(!expeditionList && !expeditionLoadFailed && s.view === 'gear') return `<p class="subtext">Loading…</p>`;
     switch(s.view){
       case 'gear': return staff ? staffGearHtml() : myGearHtml();
@@ -959,8 +985,8 @@ const MyTrip = (() => {
       <div class="section-label">Before you go</div>
       ${task(check && check.met === check.total, 'Get your gear ready', gearSub, 'gear')}
       ${task(review.key === 'ok', 'Gear check by staff', reviewSub, 'gear')}
-      ${task(!!one, 'Book your 1-1', one ? `With ${esc(one.withName)}, ${esc(stamp(one.when))}.` : 'Pick a time with a Venture Fellow.', 'oneonone')}
-      ${flightTask(me)}
+      ${sectionOn('oneOnOne') ? task(!!one, 'Book your 1-1', one ? `With ${esc(one.withName)}, ${esc(stamp(one.when))}.` : 'Pick a time with a Venture Fellow.', 'oneonone') : ''}
+      ${sectionOn('travel') ? flightTask(me) : ''}
       <div class="section-label">Trip board</div>
       ${latest ? `<div class="task-card" onclick="MyTrip.go('messages')"><div class="task-body">
           <div class="task-sub">${esc(latest.authorName)} · ${esc(stamp(latest.at))}</div>
@@ -982,12 +1008,12 @@ const MyTrip = (() => {
     return `<h2 class="trip-h2" tabindex="-1">Welcome, ${esc(s.me.name.split(' ')[0])}.</h2>
       <div class="stat-grid">
         <div class="stat-tile" onclick="MyTrip.go('gear')"><div class="num">${verified}<span class="of"> / ${people.length}</span></div><div class="lbl">Gear verified</div></div>
-        <div class="stat-tile" onclick="MyTrip.go('oneonone')"><div class="num">${booked}<span class="of"> / ${people.length}</span></div><div class="lbl">1-1s booked</div></div>
+        ${sectionOn('oneOnOne') ? `<div class="stat-tile" onclick="MyTrip.go('oneonone')"><div class="num">${booked}<span class="of"> / ${people.length}</span></div><div class="lbl">1-1s booked</div></div>` : ''}
       </div>
       ${look.length ? `<div class="section-label">Gear to check</div>` + look.map(m => personLine(m, chip(reviewState(m)), `MyTrip.openMember('${m.id}')`)).join('') : ''}
       ${waiting.length ? `<div class="section-label">Waiting for a reply</div>` + waiting.map(m => personLine(m, `<span class="chip wait">${esc(stamp(lastThreadMessage(m.id).at))}</span>`, `MyTrip.openThread('${m.id}')`)).join('') : ''}
       ${noGear.length ? `<div class="section-label">No gear added yet</div><p class="fine-print">${esc(noGear.map(m => m.name).join(', '))}</p>` : ''}
-      ${noFlights.length ? `<div class="section-label">No flights added yet</div><p class="fine-print">${esc(noFlights.map(m => m.name).join(', '))}. <span class="text-link" onclick="MyTrip.go('travel')">See travel</span></p>` : ''}
+      ${noFlights.length && sectionOn('travel') ? `<div class="section-label">No flights added yet</div><p class="fine-print">${esc(noFlights.map(m => m.name).join(', '))}. <span class="text-link" onclick="MyTrip.go('travel')">See travel</span></p>` : ''}
       <div class="section-label">Invite your crew</div>
       <div class="code-box">
         <div><div class="code-label">Participant code</div><div class="code-value">${esc(s.trip.code)}</div></div>
@@ -1268,7 +1294,36 @@ const MyTrip = (() => {
         : 'Your staff will add where and when to meet, and which airport to fly into.'}</p>`;
     }
     if(staff) html += `<button class="btn secondary small" style="margin-top:12px;" onclick="MyTrip.editInfo()">${info ? 'Edit' : 'Add details'}</button>`;
+    if(canSetSections()) html += `<div class="section-label">Sections for this trip</div>` + sectionsFormHtml(s.trip, 'MyTrip.saveSections()');
     return html;
+  }
+  // Turn 1-1s and Travel on or off. trip: the trip being changed; save: what the Save button runs.
+  function sectionsFormHtml(trip, save){
+    return `<div class="edit-card sections-card">
+      ${SECTIONS.map(([key, label, sub]) => `<label class="share-row"><input type="checkbox" id="sec-${key}"${sectionOn(key, trip) ? ' checked' : ''}>
+        <span>${esc(label)}<span class="fine-print share-sub">${esc(sub)}</span></span></label>`).join('')}
+      <p class="fine-print">Turn off what this trip doesn't need. It disappears for everyone on the trip. Nothing is deleted, so turning it back on brings back what people already added. Only this trip's Venture Fellows and super admins can change this.</p>
+      <div class="button-row"><button class="btn small" onclick="${save}"${s.busy ? ' disabled' : ''}>Save sections</button></div></div>`;
+  }
+  function readSections(){
+    const out = {};
+    SECTIONS.forEach(([key]) => { const box = document.getElementById('sec-' + key); out[key] = !box || box.checked; });
+    return out;
+  }
+  function sectionsNotice(off){
+    const names = SECTIONS.filter(([key]) => off && off[key] === false).map(([, label]) => label);
+    return names.length ? `Saved. ${esc(names.join(' and '))} ${names.length === 1 ? 'is' : 'are'} off for this trip.` : 'Saved. Every section is on.';
+  }
+  async function saveSections(){
+    if(s.busy || !canSetSections()) return;
+    s.busy = true;
+    let off;
+    try{ off = await TripData.setTripFeatures(s.trip.id, readSections()); }
+    finally{ s.busy = false; }
+    s.trip.features = off && Object.keys(off).length ? off : null;
+    s.notice = sectionsNotice(off);
+    render();
+    window.scrollTo({ top:0 });
   }
 
   // ---------- Travel ----------
@@ -1662,10 +1717,13 @@ const MyTrip = (() => {
     const head = `<div class="admin-trip-head">
         <div><div class="person-name">${esc(exp.name)}${t.joined ? ' <span class="chip ok">Joined</span>' : ''}</div>
         <div class="person-sub">${esc(tripDates(t))} · ${esc(counts)}</div>
-        <div class="person-sub">${t.gearList ? 'Own gear list' : estimateFor(t.expeditionId) ? 'Gear: site estimate' : 'No gear list yet'}${t.photo ? ' · Own photo' : ''}</div></div>
+        <div class="person-sub">${t.gearList ? 'Own gear list' : estimateFor(t.expeditionId) ? 'Gear: site estimate' : 'No gear list yet'}${t.photo ? ' · Own photo' : ''}${SECTIONS.filter(([key]) => !sectionOn(key, t)).map(([, label]) => ' · ' + label + ' off').join('')}</div></div>
         ${photo ? `<img class="admin-thumb" src="${esc(photo.file)}" alt="" loading="lazy">` : ''}</div>`;
     if(s.adminEdit === t.id){
-      const panel = s.adminPanel === 'photo' ? photoFormHtml(t) : s.adminPanel === 'gear' ? gearFormHtml(t) : tripFormHtml(t);
+      const panel = s.adminPanel === 'photo' ? photoFormHtml(t) : s.adminPanel === 'gear' ? gearFormHtml(t)
+        : s.adminPanel === 'sections' ? `<div class="admin-form"><div class="person-name">Sections</div>${sectionsFormHtml(t, 'MyTrip.adminSaveSections()')}
+            <div class="button-row"><button class="btn secondary small" onclick="MyTrip.adminCancel()">Cancel</button></div></div>`
+        : tripFormHtml(t);
       return `<div class="edit-card admin-trip open">${head}${panel}</div>`;
     }
     return `<div class="edit-card admin-trip">${head}
@@ -1680,6 +1738,7 @@ const MyTrip = (() => {
         <button class="btn secondary small" onclick="MyTrip.adminEdit('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Change codes or dates</button>
         <button class="btn secondary small" onclick="MyTrip.adminPhoto('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Photo</button>
         <button class="btn secondary small" onclick="MyTrip.adminGear('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Gear list</button>
+        <button class="btn secondary small" onclick="MyTrip.adminSections('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Sections</button>
         <button class="btn secondary small" onclick="MyTrip.copy('${esc(inviteLink(t.code))}', 'Invite link copied.')">Copy invite link</button>
       </div>
       ${t.joinedAs === 'admin' ? `<p class="fine-print">You're on this trip as WLV admin. <span class="text-link" onclick="MyTrip.adminLeave('${esc(t.id)}')">Leave it</span></p>`
@@ -1948,6 +2007,30 @@ const MyTrip = (() => {
     if(!s.trip || s.trip.id !== tripId) return;
     if(list) s.trip.gearList = list; else delete s.trip.gearList;
     applyGearList();
+  }
+
+  // ---------- Sections, from Manage trips ----------
+  function adminSections(id){
+    if(!s.adminTrips.some(t => t.id === id)) return;
+    s.error = ''; s.notice = '';
+    s.adminEdit = id; s.adminPanel = 'sections';
+    render();
+    const el = document.getElementById('sec-oneOnOne');
+    if(el) el.focus();
+  }
+  async function adminSaveSections(){
+    if(s.busy) return;
+    const id = s.adminEdit;
+    s.busy = true;
+    let off;
+    try{ off = await TripData.setTripFeatures(id, readSections()); }
+    finally{ s.busy = false; }
+    if(s.trip && s.trip.id === id) s.trip.features = off && Object.keys(off).length ? off : null;
+    s.notice = sectionsNotice(off);
+    s.adminEdit = null; s.adminPanel = null;
+    await loadAdmin();
+    render();
+    window.scrollTo({ top:0 });
   }
 
   // Open a trip you've joined and pick a participant to view it as.
@@ -2547,6 +2630,7 @@ const MyTrip = (() => {
     openManage:ro(openManage), cancelManage, saveManage:ro(guard(saveManage)), manageRemove:ro(guard(manageRemove)),
     readOnly, openPreview, closePreviewPick, previewAs:guard(previewAs), exitPreview:guard(exitPreview), adminPreview:guard(adminPreview),
     adminPhoto, pickPhoto, photoCredit, adminSavePhoto:guard(adminSavePhoto), adminClearPhoto:guard(adminClearPhoto),
+    saveSections:guard(saveSections), adminSections, adminSaveSections:guard(adminSaveSections),
     adminGear, readGearDraft, adminSaveGear:guard(adminSaveGear), adminClearGear:guard(adminClearGear),
     openAdmin:guard(openAdmin), leaveAdmin:guard(leaveAdmin), joinWithCode, adminEdit, adminCancel,
     adminPickExpedition, adminNameChanged, adminNewCode, adminSave:guard(adminSave), readDraft,

@@ -33,6 +33,8 @@
 --     on the public expedition list, change codes, and add or remove other admins on the
 --     site. They see each trip's codes and head counts, not its people, gear, or messages.
 --     Nobody can make themselves an admin: the first one is added here, by hand.
+--   - A trip's Venture Fellows and super admins can turn off sections a trip doesn't need
+--     (1-1s, and Travel: flights and sharing them). Turning one off hides it; nothing is deleted.
 --   - Super admins can give a trip its own photo and its own gear list. Photos go in the
 --     public "trip-photos" storage bucket (anyone with the link can see a photo; only super
 --     admins can upload, replace, or delete one). A trip's gear list replaces the site's
@@ -119,6 +121,10 @@ alter table public.trips add column if not exists photo jsonb
   check (photo is null or pg_column_size(photo) < 1000);
 alter table public.trips add column if not exists gear_list jsonb
   check (gear_list is null or pg_column_size(gear_list) < 8000);
+-- Added Dec 2026: sections turned off for a trip, e.g. { "oneOnOne": false, "travel": false }.
+-- Empty = everything on.
+alter table public.trips add column if not exists features jsonb
+  check (features is null or pg_column_size(features) < 500);
 
 alter table public.trips         enable row level security;
 alter table public.members       enable row level security;
@@ -174,6 +180,7 @@ language sql stable set search_path = '' as $$
     'staffCode', case when p_role = 'staff' then t.staff_code end,
     'info', case when p_role in ('participant', 'staff') then t.info end,
     'gearList', case when p_role in ('participant', 'staff') then t.gear_list end,
+    'features', t.features,  -- which sections are off; not secret, and the join screen uses it
     'photo', t.photo,
     'fallback', jsonb_strip_nulls(jsonb_build_object('name', t.name, 'location', t.location, 'when', t.dates, 'endsBy', t.ends))
   ))
@@ -392,7 +399,7 @@ begin
     select jsonb_agg(jsonb_build_object(
       'id', t.id, 'expeditionId', t.expedition_id, 'code', t.code, 'staffCode', t.staff_code,
       'starts', t.starts, 'ends', t.ends, 'createdAt', t.created_at,
-      'photo', t.photo, 'gearList', t.gear_list,
+      'photo', t.photo, 'gearList', t.gear_list, 'features', t.features,
       'fallback', jsonb_strip_nulls(jsonb_build_object('name', t.name, 'location', t.location, 'when', t.dates, 'endsBy', t.ends)),
       'participants', (select count(*) from public.members m where m.trip_id = t.id and m.role = 'participant'),
       'staff', (select count(*) from public.members m where m.trip_id = t.id and m.role in ('vf', 'guide')),
@@ -547,9 +554,33 @@ begin
 end $$;
 
 
+-- ---------- Sections a trip doesn't need (its Venture Fellows and super admins) ----------
+
+-- Turn 1-1s or Travel off (false) or back on (true) for a trip. Only the trip's Venture
+-- Fellows and super admins can. Returns what's off now ({} when everything is on).
+create or replace function public.set_trip_features(p_trip text, p_features jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  off jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first.'; end if;
+  if not (public.is_admin() or exists (select 1 from public.members m
+          where m.trip_id = p_trip and m.user_id = auth.uid() and m.role = 'vf')) then
+    raise exception 'Only this trip''s Venture Fellows and super admins can do that.';
+  end if;
+  if not exists (select 1 from public.trips where id = p_trip) then raise exception 'That trip no longer exists.'; end if;
+  off := jsonb_strip_nulls(jsonb_build_object(
+    'oneOnOne', case when p_features->'oneOnOne' = 'false'::jsonb then false end,
+    'travel',   case when p_features->'travel' = 'false'::jsonb then false end));
+  update public.trips set features = nullif(off, '{}'::jsonb) where id = p_trip;
+  return off;
+end $$;
+
+
 -- ---------- Trip photos and gear lists (super admins) ----------
 
--- A gear list, checked and tidied: only the six kinds of gear the site checks, the conditions
+-- A gear list, checked and tidied: only the kinds of gear the site checks (the same keys as
+-- PERSONAL_GEAR in index.html), the conditions
 -- it checks them against, a note, and extras (up to 40 things to bring, written by hand).
 -- Raises a plain-language error if something is missing.
 create or replace function public.clean_gear_list(g jsonb) returns jsonb
@@ -562,7 +593,7 @@ declare
 begin
   if g is null or jsonb_typeof(g) <> 'object' then raise exception 'That gear list couldn''t be read.'; end if;
   select coalesce(jsonb_agg(k.c order by k.o), '[]'::jsonb) into items
-    from unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp']) with ordinality as k(c, o)
+    from unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp', 'baselayer', 'rainpants']) with ordinality as k(c, o)
     where jsonb_typeof(g->'items') = 'array' and g->'items' ? k.c;
   if coalesce(g->>'coldestTempF', '') !~ '^-?[0-9]{1,3}$' then raise exception 'Add the coldest night, in °F.'; end if;
   temp := (g->>'coldestTempF')::int;
@@ -863,7 +894,8 @@ revoke execute on function
   public.admin_add_trip(text, text, text, date, date, text, text, text),
   public.admin_update_trip(text, text, text, date, date, text, text, text),
   public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
-  public.clean_gear_list(jsonb), public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text)
+  public.clean_gear_list(jsonb), public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
+  public.set_trip_features(text, jsonb)
   from public, anon, authenticated;
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
@@ -875,7 +907,8 @@ grant execute on function
   public.admin_add_trip(text, text, text, date, date, text, text, text),
   public.admin_update_trip(text, text, text, date, date, text, text, text),
   public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
-  public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text)
+  public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
+  public.set_trip_features(text, jsonb)
   to authenticated;
 
 select 'Setup done. Next: run check.sql.' as result;

@@ -37,7 +37,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 38,
         "tripLengthNights": 8,
@@ -82,7 +84,8 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer"
         ],
         "coldestTempF": 25,
         "tripLengthNights": 7,
@@ -125,7 +128,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 35,
         "tripLengthNights": 7,
@@ -169,7 +174,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 25,
         "tripLengthNights": 7,
@@ -212,7 +219,8 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer"
         ],
         "coldestTempF": 25,
         "tripLengthNights": 7,
@@ -254,7 +262,8 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer"
         ],
         "coldestTempF": 10,
         "tripLengthNights": 7,
@@ -299,7 +308,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 10,
         "tripLengthNights": 7,
@@ -342,7 +353,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 35,
         "tripLengthNights": 7,
@@ -381,7 +394,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 28,
         "tripLengthNights": 7,
@@ -422,7 +437,9 @@
           "pack",
           "jacket",
           "shoes",
-          "headlamp"
+          "headlamp",
+          "baselayer",
+          "rainpants"
         ],
         "coldestTempF": 38,
         "tripLengthNights": 8,
@@ -457,7 +474,8 @@
       "gearNeeds": {
         "items": [
           "jacket",
-          "headlamp"
+          "headlamp",
+          "rainpants"
         ],
         "coldestTempF": 65,
         "tripLengthNights": 7,
