@@ -18,6 +18,26 @@
    "reason": "no price found on the page"
   },
   {
+   "id": "western-mountaineering-summerlite",
+   "name": "Western Mountaineering SummerLite",
+   "reason": "store refused the check (429)"
+  },
+  {
+   "id": "marmot-trestles-elite-eco-30",
+   "name": "Marmot Trestles Elite Eco 30",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "westernmountaineering-puma-gws",
+   "name": "Western Mountaineering Puma GWS",
+   "reason": "store refused the check (429)"
+  },
+  {
+   "id": "westernmountaineering-megalite",
+   "name": "Western Mountaineering MegaLite",
+   "reason": "store refused the check (429)"
+  },
+  {
    "id": "mountainhardwear-phantom-0",
    "name": "Mountain Hardwear Phantom 0",
    "reason": "store refused the check (403)"
@@ -48,6 +68,11 @@
    "reason": "store refused the check (403)"
   },
   {
+   "id": "marmot-tungsten-4p",
+   "name": "Marmot Tungsten 4P",
+   "reason": "store refused the check (403)"
+  },
+  {
    "id": "rei-flashair-2",
    "name": "REI Co-op Flash Air 2 Tent",
    "reason": "store refused the check (403)"
@@ -68,11 +93,6 @@
    "reason": "store refused the check (403)"
   },
   {
-   "id": "deuter-aircontact-core-65-10",
-   "name": "Deuter Aircontact Core 65+10",
-   "reason": "page returned an error (404)"
-  },
-  {
    "id": "osprey-aether-65",
    "name": "Osprey Aether 65",
    "reason": "store refused the check (403)"
@@ -85,7 +105,7 @@
   {
    "id": "montbell-versalite",
    "name": "Montbell Versalite",
-   "reason": "no connection"
+   "reason": "page returned an error (503)"
   },
   {
    "id": "patagonia-torrentshell-3l",
@@ -95,6 +115,11 @@
   {
    "id": "rei-rainier",
    "name": "REI Co-op Rainier Rain Jacket",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "marmot-precip-eco",
+   "name": "Marmot PreCip Eco",
    "reason": "store refused the check (403)"
   },
   {
@@ -113,8 +138,83 @@
    "reason": "store data couldn't be read"
   },
   {
-   "id": "salomon-xultra5-mid",
-   "name": "Salomon X Ultra 5 Mid GTX",
+   "id": "smartwool-classic-thermal-crew",
+   "name": "Smartwool Classic Thermal Merino Base Layer Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "smartwool-classic-allseason-crew",
+   "name": "Smartwool Classic All-Season Merino Base Layer Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "icebreaker-200-oasis-crew",
+   "name": "Icebreaker 200 Oasis Merino Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "icebreaker-260-tech-crew",
+   "name": "Icebreaker 260 Tech Merino Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "patagonia-capilene-midweight-crew",
+   "name": "Patagonia Capilene Midweight Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "patagonia-capilene-thermal-crew",
+   "name": "Patagonia Capilene Thermal Weight Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "rei-lightweight-baselayer-crew",
+   "name": "REI Co-op Lightweight Base Layer Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "rei-midweight-baselayer-crew",
+   "name": "REI Co-op Midweight Base Layer Crew",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "arcteryx-rho-heavyweight-zip",
+   "name": "Arc'teryx Rho Heavyweight Zip Neck",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "outdoorresearch-helium-pants",
+   "name": "Outdoor Research Helium Rain Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "rei-rainier-fullzip-pants",
+   "name": "REI Co-op Rainier Full-Zip Rain Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "patagonia-torrentshell-3l-pants",
+   "name": "Patagonia Torrentshell 3L Rain Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "marmot-precip-eco-fullzip-pants",
+   "name": "Marmot PreCip Eco Full-Zip Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "zpacks-vertice-pants",
+   "name": "Zpacks Vertice Rain Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "montbell-versalite-pants",
+   "name": "Montbell Versalite Pants",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "arcteryx-beta-pant",
+   "name": "Arc'teryx Beta Pant",
    "reason": "store refused the check (403)"
   },
   {
@@ -186,6 +286,11 @@
    "id": "katadyn-hiker-pro",
    "name": "Katadyn Hiker Pro",
    "reason": "store shows no price"
+  },
+  {
+   "id": "jetboil-flash",
+   "name": "Jetboil Flash",
+   "reason": "no price found on the page"
   },
   {
    "id": "jetboil-stash",
@@ -270,6 +375,21 @@
    "reason": "links to an Amazon search, not one product"
   },
   {
+   "id": "minus33-midweight-crew",
+   "name": "Minus33 Merino Wool Midweight Crew",
+   "reason": "links to an Amazon search, not one product"
+  },
+  {
+   "id": "thermajohn-thermal-set",
+   "name": "Thermajohn Thermal Underwear Set",
+   "reason": "links to an Amazon search, not one product"
+  },
+  {
+   "id": "froggtoggs-ultralite2-pants",
+   "name": "Frogg Toggs Ultra-Lite2 Rain Pants",
+   "reason": "links to an Amazon search, not one product"
+  },
+  {
    "id": "nortiv8-hiking-boots",
    "name": "NORTIV 8 Hiking Boots",
    "reason": "links to an Amazon search, not one product"
@@ -327,8 +447,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 38,
-  "not_tracked": 26,
-  "updated": 63
+  "not_read": 59,
+  "not_tracked": 29,
+  "updated": 65
  }
 }
