@@ -29,7 +29,7 @@ PRICES_FILE = ROOT / "prices.json"
 REVIEW_FILE = ROOT / "scripts" / "prices-review.json"
 
 # Says plainly what this is. Stores that refuse it are left alone, not worked around.
-USER_AGENT = "GearWrangler-PriceCheck/1.0 (+https://gearwrangler-site.vercel.app)"
+USER_AGENT = "GearWrangler-PriceCheck/1.0 (+https://wlvhandbook.com)"
 REQUEST_DELAY_SECONDS = 1.0  # Pause between requests to the same store.
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_STORES_AT_ONCE = 8
