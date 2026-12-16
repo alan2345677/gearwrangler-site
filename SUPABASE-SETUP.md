@@ -100,7 +100,7 @@ Each participant adds their gear inside their expedition, in **My expedition →
 
 - **Type its name.** Matches from GearWrangler's list appear as they type, each saying whether it's good for this trip. If it isn't in the list, they save it as typed, with the number from the tag if they know it (like a sleeping bag's comfort rating), so the site can check it. Without a number, it's marked **?** for staff to check from the photos.
 - **Add photos** of the gear and its tag (below).
-- **Packing list items** (anything else on the trip's gear list): type what they're bringing and add a photo. The site doesn't check these.
+- **Packing list items** (anything else on the trip's gear list): a checklist. They tick each item off once they have it, and can also type what they're bringing or add a photo (either one ticks it off). Staff see what's ticked, typed, and photographed. The site doesn't rate these.
 - **Shop.** This opens GearWrangler's Shop set to this trip's conditions. What they pick is saved to the trip, and they're taken back to it.
 
 If someone already planned gear in GearWrangler's My gear, their trip offers a one-time **Copy them to this trip**. After that, the two don't affect each other.

@@ -50,7 +50,7 @@ const DemoTripData = (() => {
       return g ? [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : ''].join(':') + (g.typed ? ':' + g.name : '') : '-';
     });
     while(parts.length > 6 && parts[parts.length - 1] === '-') parts.pop();
-    const extra = Object.keys(gear).filter(k => /^x-/.test(k)).sort().map(k => k + '=' + ((gear[k] && gear[k].name) || ''));
+    const extra = Object.keys(gear).filter(k => /^x-/.test(k)).sort().map(k => k + '=' + ((gear[k] && gear[k].name) || '') + (gear[k] && gear[k].got === false ? ':no' : ''));
     if(extra.length) parts.push(extra.join(','));
     return parts.join('|');
   }
@@ -905,6 +905,7 @@ const MyTrip = (() => {
     try{
       const blob = await shrinkPhoto(file);
       s.me.gearPhotos = await TripData.setGearPhoto(s.trip.id, s.me.id, s.me.gearPhotos, cat, kind, blob);
+      if(/^x-/.test(cat) && !hasPacked(s.me, cat)) await togglePacked(cat, true);
     } finally { s.photoBusy = null; }
     await refresh();
     s.notice = `${kind === 'tag' ? 'Tag photo' : 'Photo'} added for ${/^x-/.test(cat) ? esc(itemLabel(cat)) : 'your ' + esc(gearLabel(cat).toLowerCase())}. Your staff can see it.`;
@@ -1358,7 +1359,8 @@ const MyTrip = (() => {
     });
   }
   const packedInfo = (m, key) => (m.gear || {})[key] || null;
-  const hasPacked = (m, key) => !!(packedInfo(m, key) || ((m.gearPhotos || {})[key] || {}).gear);
+  // Ticked off. (Items saved before the checkbox existed count as ticked if they have details.)
+  const hasPacked = (m, key) => { const e = packedInfo(m, key); return !!(e && (e.got !== undefined ? e.got : e.name)); };
   function packingCount(m){
     const items = packingItems();
     return { done:items.filter(x => hasPacked(m, x.key)).length, total:items.length };
@@ -1369,14 +1371,15 @@ const MyTrip = (() => {
     if(!items.length) return '';
     const edit = mode === 'edit';
     const c = packingCount(member);
-    return `<div class="section-label">Packing list <span class="optional">· ${c.done} of ${c.total} added</span></div>
-      ${edit ? `<p class="fine-print">The site doesn't check these. Say what you're bringing${TripData.setGearPhoto ? ', or add a photo' : ''}, so your staff can see it.</p>` : ''}
+    return `<div class="section-label">Packing list <span class="optional" id="packCount">· ${c.done} of ${c.total} checked off</span></div>
+      ${edit ? `<p class="fine-print">Check off each item once you have it. The site doesn't rate these, but you can say what you're bringing${TripData.setGearPhoto ? ' or add a photo' : ''} for your staff.</p>` : ''}
       <ul class="check-list packing-list">` + items.map(x => {
         const info = packedInfo(member, x.key);
         const done = hasPacked(member, x.key);
         return `<li class="${done ? 'ok' : 'todo'}">
-          <span class="check-mark" aria-hidden="true">${done ? '✓' : ''}</span>
-          <div class="check-body"><div class="check-name">${esc(x.name)}</div>
+          ${edit ? `<input type="checkbox" class="pack-check" id="pk-${x.key}"${done ? ' checked' : ''} onchange="MyTrip.togglePacked('${x.key}', this.checked)">`
+            : `<span class="check-mark" aria-hidden="true">${done ? '✓' : ''}</span>`}
+          <div class="check-body"><div class="check-name">${edit ? `<label for="pk-${x.key}">${esc(x.name)}</label>` : esc(x.name)}</div>
           ${x.notes ? `<div class="check-cat packing-notes">${esc(x.notes)}</div>` : ''}
           ${info && info.name ? `<div class="packed-text">${edit ? 'You’re bringing' : 'Bringing'}: ${esc(info.name)}</div>` : ''}
           ${edit && s.gearEdit === x.key ? `<div class="trip-gear-editor">
@@ -1386,12 +1389,35 @@ const MyTrip = (() => {
               <div class="button-row"><button class="btn small" onclick="MyTrip.savePacked('${x.key}')">Save</button>
               <button class="btn secondary small" onclick="MyTrip.editTripGear(null)">Cancel</button></div></div>`
             : ''}
-          <div class="packing-actions">${edit && s.gearEdit !== x.key ? `<div class="gear-actions"><button class="btn secondary small" onclick="MyTrip.editTripGear('${x.key}')">${info ? 'Change' : 'Add details'}</button>
-              ${info ? `<button class="link-btn-plain" onclick="MyTrip.removePacked('${x.key}')">Remove</button>` : ''}</div>` : ''}
+          <div class="packing-actions">${edit && s.gearEdit !== x.key ? `<div class="gear-actions"><button class="btn secondary small" onclick="MyTrip.editTripGear('${x.key}')">${info && info.name ? 'Change' : 'Add details'}</button>
+              ${info && info.name ? `<button class="link-btn-plain" onclick="MyTrip.removePacked('${x.key}')">Remove</button>` : ''}</div>` : ''}
           ${gearPhotosHtml(member, x.key, mode)}</div></div>
-          <span class="sr-only">${done ? 'Added' : 'Not added yet'}</span>
+          ${edit ? '' : `<span class="sr-only">${done ? 'Checked off' : 'Not checked off'}</span>`}
         </li>`;
       }).join('') + `</ul>`;
+  }
+  // Saves right away, one save at a time, so quick clicks all land.
+  let packSaves = Promise.resolve();
+  function togglePacked(key, got){
+    if(!s.me) return;
+    const gear = JSON.parse(JSON.stringify(s.me.gear || {}));
+    const e = gear[key] || { extra:true };
+    e.got = !!got;
+    if(!e.got && !e.name) delete gear[key]; else gear[key] = e;
+    s.me.gear = gear; s.me.gearUpdatedAt = new Date().toISOString();
+    const c = packingCount(s.me);
+    const count = document.getElementById('packCount');
+    if(count) count.textContent = `· ${c.done} of ${c.total} checked off`;
+    const box = document.getElementById('pk-' + key);
+    if(box && box.closest('li')) box.closest('li').className = got ? 'ok' : 'todo';
+    const member = s.me;
+    packSaves = packSaves.then(() => TripData.saveMember(s.trip.id, member)).catch(async err => {
+      console.error(err);
+      s.notice = esc(friendly(err));
+      await refresh().catch(() => {});
+      render();
+    });
+    return packSaves;
   }
   function savePacked(key){
     const item = packingItems().find(x => x.key === key);
@@ -1402,12 +1428,12 @@ const MyTrip = (() => {
       document.getElementById('pkText').focus();
       return;
     }
-    return saveTripGear(key, { name:text, extra:true }, `Saved: ${esc(item.name)}.`);
+    return saveTripGear(key, { name:text, extra:true, got:true }, `Saved and checked off: ${esc(item.name)}.`);
   }
   async function removePacked(key){
     const item = packingItems().find(x => x.key === key);
     if(!item || !confirm(`Remove what you typed for ${item.name}?`)) return;
-    return saveTripGear(key, null, `Removed what you typed for ${esc(item.name)}.`);
+    return saveTripGear(key, hasPacked(s.me, key) ? { extra:true, got:true } : null, `Removed what you typed for ${esc(item.name)}.`);
   }
 
   // ---------- Gear check (staff) ----------
@@ -1427,7 +1453,7 @@ const MyTrip = (() => {
       const photos = photoCount(m);
       const packing = packingCount(m);
       const summary = (!added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`)
-        + (packing.total && added ? ` · packing list ${packing.done} of ${packing.total}` : '')
+        + (packing.total && added ? ` · packed ${packing.done} of ${packing.total}` : '')
         + (photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : '');
       let body = '';
       if(isOpen){
@@ -2999,7 +3025,7 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, review:ro(guard(review)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, dataReady, usePackingPreset, savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
+    copy, dataReady, usePackingPreset, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,
