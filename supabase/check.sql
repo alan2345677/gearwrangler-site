@@ -132,6 +132,16 @@ begin
   j := (select gear_photos from public.trip_members('zz-check-a') where id = m_p1);
   if (j = jsonb_build_object('bag', jsonb_build_object('gear', jsonb_build_object(
         'path', 'zz-check-a/' || m_p1 || '/bag-gear-1797425954184.jpg', 'at', '2026-12-16T10:00:00.000Z')))) is not true then raise exception 'Check failed: %', 'participants can add photos of their own gear, and only from their own folder'; end if;
+  update public.members set gear_photos = jsonb_build_object(
+      'bag', jsonb_build_object('gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/bag-gear-1797425954184.jpg')),
+      'x-wool-socks', jsonb_build_object(
+        'gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/x-wool-socks-gear-1797425954185.jpg'),
+        'tag', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/x-wool-socks-tag-1797425954185.jpg')),
+      'x-Bad Key', jsonb_build_object('gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/x-Bad Key-gear-1797425954185.jpg')))
+    where id = m_p1;
+  j := (select gear_photos from public.trip_members('zz-check-a') where id = m_p1);
+  if (j ? 'bag' and j->'x-wool-socks' = jsonb_build_object('gear', jsonb_build_object('path', 'zz-check-a/' || m_p1 || '/x-wool-socks-gear-1797425954185.jpg'))
+      and not j ? 'x-Bad Key') is not true then raise exception 'Check failed: %', 'participants can add a photo of each packing list item'; end if;
   update public.members set gear_photos = '{"bag":{"gear":{"path":"x.jpg"}}}' where id = m_p2;
   get diagnostics n = row_count;
   if (n = 0) is not true then raise exception 'Check failed: %', 'participants can''t change someone else''s gear photos'; end if;
@@ -343,6 +353,18 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
   if (public.admin_set_gear_list('zz-check-a', null) is null and public.admin_set_trip_photo('zz-check-a', null) is null) is not true then raise exception 'Check failed: %', 'admins can go back to the estimate and the site''s photo'; end if;
   if ((select x->>'gearList' from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a') is null) is not true then raise exception 'Check failed: %', 'going back clears the gear list'; end if;
+  j := public.admin_set_gear_list('zz-check-a', jsonb_build_object('items', '[]'::jsonb, 'coldestTempF', 20, 'tripLengthNights', 4,
+    'terrain', 'light', 'rainLikelihood', 'regular', 'headlampUse', 'camp',
+    'extras', (select jsonb_agg(g.k || ' ' || repeat('x', 190)) from generate_series(1, 60) as g(k))));
+  if (jsonb_array_length(j->'extras') = 60 and length(j->'extras'->>0) = 192) is not true then raise exception 'Check failed: %', 'a packing list can have 60 lines of up to 200 characters'; end if;
+  begin
+    perform public.admin_set_gear_list('zz-check-a', jsonb_build_object('items', '[]'::jsonb, 'coldestTempF', 20, 'tripLengthNights', 4,
+      'terrain', 'light', 'rainLikelihood', 'regular', 'headlampUse', 'camp',
+      'extras', (select jsonb_agg('item ' || g.k) from generate_series(1, 61) as g(k)))); ok := false;
+  exception when others then ok := sqlerrm like '%60 lines%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'a packing list is capped at 60 lines'; end if;
+  perform public.admin_set_gear_list('zz-check-a', null);
   perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
   if ((select public from storage.buckets where id = 'trip-photos')) is not true then raise exception 'Check failed: %', 'the trip-photos bucket exists and is public'; end if;
   if ((select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'trip_photos_admin_%') = 4) is not true then raise exception 'Check failed: %', 'only admins can upload trip photos'; end if;
