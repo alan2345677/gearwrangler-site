@@ -47,7 +47,7 @@ const DemoTripData = (() => {
     gear = gear || {};
     const parts = PERSONAL_GEAR.map(cat => {
       const g = gear[cat];
-      return g ? [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : ''].join(':') : '-';
+      return g ? [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : ''].join(':') + (g.typed ? ':' + g.name : '') : '-';
     });
     while(parts.length > 6 && parts[parts.length - 1] === '-') parts.pop();
     return parts.join('|');
@@ -483,7 +483,7 @@ const MyTrip = (() => {
       error:'', notice:'', msgTab:'board', thread:null, open:null, editing:false, loaded:false,
       checked:false, user:null, authMode:'signin', email:'', busy:false, travelEdit:false, infoEdit:false, editMsg:null, manage:null,
       admin:false, adminTrips:[], adminEdit:null, adminPanel:null, adminDraft:null, admins:[], adminError:'',
-      myTrips:[], adminName:'', gearDraft:null, photoBusy:null,
+      myTrips:[], adminName:'', gearDraft:null, photoBusy:null, gearEdit:null,
       // Super admins viewing a trip as one of its participants: { realId, asId }, read-only.
       preview:null, previewPick:false };
   }
@@ -661,12 +661,15 @@ const MyTrip = (() => {
     const gear = member.gear || {};
     const rows = tripNeeds(exp.gearNeeds).map(n => {
       const entry = gear[n.cat] || null;
-      const ok = !!entry && meetsNeed(n.cat, entryLevel(n.cat, entry), n.required);
-      const problem = ok ? '' : entry ? shortfallText(n.cat, n.required, entrySpecs(n.cat, entry)) : `Needs ${needPhrase(n.cat, n.text)}.`;
-      return { cat:n.cat, ok, entry, problem };
+      const unknown = !!entry && unrated(entry);
+      const ok = !!entry && !unknown && meetsNeed(n.cat, entryLevel(n.cat, entry), n.required);
+      const problem = ok || unknown ? '' : entry ? shortfallText(n.cat, n.required, entrySpecs(n.cat, entry)) : `Needs ${needPhrase(n.cat, n.text)}.`;
+      return { cat:n.cat, ok, unknown, entry, problem, need:n };
     });
-    return { rows, met:rows.filter(r => r.ok).length, total:rows.length };
+    return { rows, met:rows.filter(r => r.ok).length, unknown:rows.filter(r => r.unknown).length, total:rows.length };
   }
+  // Typed in by name, not in GearWrangler's list, and no numbers from the tag: only staff can judge it.
+  const unrated = entry => !!(entry && entry.custom && !entry.specs && !entry.level);
   function reviewState(member){
     const r = member.review;
     if(!r) return { key:'wait', label:'Not checked yet' };
@@ -679,14 +682,159 @@ const MyTrip = (() => {
   }
   // member and photos: whose gear photos to show, and 'edit' (yours) or 'view' (staff, or a preview).
   function checkListHtml(check, member, photos){
-    return `<ul class="check-list">` + check.rows.map(r => `<li class="${r.ok ? 'ok' : 'warn'}">
-        <span class="check-mark" aria-hidden="true">${r.ok ? '✓' : '✗'}</span>
+    const edit = photos === 'edit';
+    return `<ul class="check-list">` + check.rows.map(r => `<li class="${r.ok ? 'ok' : r.unknown ? 'unknown' : 'warn'}">
+        <span class="check-mark" aria-hidden="true">${r.ok ? '✓' : r.unknown ? '?' : '✗'}</span>
         <div class="check-body"><div class="check-cat">${esc(gearLabel(r.cat))}</div>
         <div class="check-name">${r.entry ? esc(r.entry.name) : 'Nothing added'}</div>
         ${r.problem ? `<div class="check-problem">${esc(r.problem)}</div>` : ''}
+        ${r.unknown ? `<div class="check-unknown">${edit ? 'Not in GearWrangler’s list, so your staff will check it. Photos help.' : 'Not in GearWrangler’s list, so the site can’t check it. See the photos.'}</div>` : ''}
+        ${edit ? gearActionsHtml(r) : ''}
+        ${edit && s.gearEdit === r.cat ? gearEditorHtml(r) : ''}
         ${member && photos ? gearPhotosHtml(member, r.cat, photos) : ''}</div>
-        <span class="sr-only">${r.ok ? 'Meets the need' : 'Does not meet the need'}</span>
+        <span class="sr-only">${r.ok ? 'Meets the need' : r.unknown ? 'For staff to check' : 'Does not meet the need'}</span>
       </li>`).join('') + `</ul>`;
+  }
+
+  // ---------- Adding your gear, inside this trip ----------
+  // Saved on your trip profile only; GearWrangler's own My gear is separate.
+  function gearActionsHtml(r){
+    if(s.gearEdit === r.cat) return '';
+    return `<div class="gear-actions">
+      <button class="btn small${r.entry ? ' secondary' : ''}" onclick="MyTrip.editTripGear('${r.cat}')">${r.entry ? 'Change' : 'Add'}</button>
+      <button class="btn secondary small" onclick="MyTrip.shopTripGear('${r.cat}')">Shop</button>
+      ${r.entry ? `<button class="link-btn-plain" onclick="MyTrip.removeTripGear('${r.cat}')">Remove</button>` : ''}
+    </div>`;
+  }
+  function gearEditorHtml(r){
+    const cat = r.cat;
+    const fields = TAG_FIELDS[cat] || [];
+    const typed = r.entry && r.entry.custom ? (r.entry.typedName || '') : '';
+    const specs = (r.entry && r.entry.custom && r.entry.specs) || {};
+    return `<div class="trip-gear-editor">
+      <label class="plan-label" for="tgName">What is it?</label>
+      <input type="text" class="search-box" id="tgName" maxlength="80" autocomplete="off" value="${esc(typed)}"
+        placeholder="Brand and model, like ${esc(exampleName(cat))}" oninput="MyTrip.tripGearSearch('${cat}', this.value)">
+      <div id="tgResults" aria-live="polite">${typed ? matchesHtml(cat, typed) : ''}</div>
+      <div class="tg-typed">
+        <div class="plan-label">Not in the list? Save it as you typed it</div>
+        ${fields.length ? `<p class="fine-print">If the tag shows ${fields.length > 1 ? 'these numbers' : 'this number'}, add ${fields.length > 1 ? 'them' : 'it'} so the site can check it. Otherwise your staff will, from your photos.</p>
+        <div class="tag-fields">${fields.map(f => `<label>${esc(f.label)}<input type="number" step="any" class="owned-select" id="tg-${f.key}" value="${specs[f.key] != null ? specs[f.key] : ''}"></label>`).join('')}</div>`
+        : `<p class="fine-print">Your staff will check it, from your photos.</p>`}
+        <p class="form-error" id="tgError" role="alert"></p>
+        <div class="button-row"><button class="btn small" onclick="MyTrip.saveTypedGear('${cat}')">Save</button>
+        <button class="btn secondary small" onclick="MyTrip.editTripGear(null)">Cancel</button></div>
+      </div>
+    </div>`;
+  }
+  function exampleName(cat){
+    const p = allProducts(CATEGORIES[cat])[0];
+    return p ? p.name : 'its brand and model';
+  }
+  // Products in GearWrangler's list that match what's typed, and whether each fits this trip.
+  function matchesHtml(cat, text){
+    const q = text.trim().toLowerCase();
+    if(q.length < 2) return '';
+    const words = q.split(/\s+/);
+    const matches = allProducts(CATEGORIES[cat]).filter(p => { const n = p.name.toLowerCase(); return words.every(w => n.includes(w)); }).slice(0, 5);
+    if(!matches.length) return `<p class="search-hint">No match in GearWrangler's list.</p>`;
+    const need = tripNeeds(expedition().gearNeeds).find(n => n.cat === cat);
+    return `<div class="plan-label">In GearWrangler's list</div>` + matches.map(p => {
+      const fits = !need || meetsNeed(cat, tripLevel(cat, p), need.required);
+      return `<div class="gear-result">
+        <div><div class="kit-name">${esc(p.name)}</div>
+        <div class="fit-note ${fits ? 'ok' : 'warn'}">${fits ? '✓ Good for this trip' : esc(shortfallText(cat, need.required, p))}</div></div>
+        <button class="btn small" onclick="MyTrip.pickTripGear('${cat}','${esc(p.id)}')">This is mine</button>
+      </div>`;
+    }).join('');
+  }
+  function tripGearSearch(cat, text){
+    const box = document.getElementById('tgResults');
+    if(box) box.innerHTML = matchesHtml(cat, text);
+  }
+  function editTripGear(cat){
+    s.gearEdit = cat; s.notice = '';
+    render();
+    const input = cat && document.getElementById('tgName');
+    if(input){ input.focus(); input.scrollIntoView({ block:'center' }); }
+  }
+  // Saves one kind of gear (or removes it, with null) on your trip profile.
+  async function saveTripGear(cat, entry, notice){
+    if(s.busy || !s.me) return;
+    s.busy = true;
+    const gear = JSON.parse(JSON.stringify(s.me.gear || {}));
+    if(entry) gear[cat] = entry; else delete gear[cat];
+    const before = { gear:s.me.gear, at:s.me.gearUpdatedAt };
+    s.me.gear = gear; s.me.gearUpdatedAt = new Date().toISOString();
+    try{ await TripData.saveMember(s.trip.id, s.me); }
+    catch(e){ s.me.gear = before.gear; s.me.gearUpdatedAt = before.at; throw e; }
+    finally{ s.busy = false; }
+    s.gearEdit = null;
+    await refresh();
+    s.notice = notice;
+    render();
+  }
+  function pickTripGear(cat, productId){
+    const product = allProducts(CATEGORIES[cat]).find(p => p.id === productId);
+    if(!product) return;
+    return saveTripGear(cat, kitEntryFor(cat, product), `Saved ${esc(product.name)} as your ${esc(gearLabel(cat).toLowerCase())}.`);
+  }
+  function saveTypedGear(cat){
+    const name = val('tgName').replace(/\s+/g, ' ');
+    if(name.length < 2){
+      document.getElementById('tgError').textContent = 'Type its name first.';
+      document.getElementById('tgName').focus();
+      return;
+    }
+    const fields = TAG_FIELDS[cat] || [];
+    const specs = {};
+    fields.forEach(f => { const v = parseFloat(val('tg-' + f.key)); if(!isNaN(v)) specs[f.key] = v; });
+    const rated = fields.length && specs[fields[0].key] != null;
+    if(rated && (cat === 'jacket' || cat === 'rainpants')) specs.durability = 3;
+    const entry = { id:'owned-' + cat, name, typedName:name, custom:true, typed:true,
+      price:null, weight_oz:specs.weight_oz || null, source:'owned', categoryLabel:CATEGORIES[cat].label };
+    if(rated){
+      entry.specs = specs;
+      const level = gearLevel(cat, specs);
+      if(level >= 0) entry.level = CATEGORIES[cat].sizing.options[level].value;
+    }
+    return saveTripGear(cat, entry, `Saved your ${esc(gearLabel(cat).toLowerCase())}.`);
+  }
+  async function removeTripGear(cat){
+    if(!confirm(`Remove your ${gearLabel(cat).toLowerCase()} from this trip?`)) return;
+    return saveTripGear(cat, null, `Removed your ${esc(gearLabel(cat).toLowerCase())}.`);
+  }
+  // GearWrangler's Shop, set to this trip's needs. What you pick comes back to this trip.
+  function shopTripGear(cat){
+    const exp = expedition();
+    if(!exp || !exp.gearNeeds) return;
+    shopForMyTrip(cat, exp);
+  }
+  async function useShopItem(cat, itemId){
+    const item = (lastResults || []).find(r => r.id === itemId);
+    if(!item || !s.me) return;
+    await saveTripGear(cat, kitEntryFor(cat, item), `Saved ${esc(item.name)} as your ${esc(gearLabel(cat).toLowerCase())}.`);
+    const notice = s.notice;
+    endTripShop();
+    await open('gear');
+    s.notice = notice;
+    render();
+  }
+  // One time, if you'd planned gear in GearWrangler before: copy it to this trip.
+  function kitToCopy(){
+    if(!s.me || previewing() || Object.keys(s.me.gear || {}).length) return 0;
+    return PERSONAL_GEAR.filter(cat => kitState[cat]).length;
+  }
+  async function copyKit(){
+    if(s.busy || !kitToCopy()) return;
+    s.busy = true;
+    try{
+      s.me.gear = snapshot(); s.me.gearUpdatedAt = new Date().toISOString();
+      await TripData.saveMember(s.trip.id, s.me);
+    } finally { s.busy = false; }
+    await refresh();
+    s.notice = 'Copied your gear from GearWrangler. Changes here stay with this trip.';
+    render();
   }
   // ---------- Gear photos: a photo of each item and of its tag, for the staff check ----------
   // Private (the gear-photos bucket in setup.sql). Shown through links that work for an hour.
@@ -798,7 +946,7 @@ const MyTrip = (() => {
   function go(view){
     s.view = viewOn(view) ? view : 'home';
     s.notice = '';
-    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.error = '';
+    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.error = ''; s.gearEdit = null;
     render();
     const tabs = document.querySelector('.trip-tabs');
     if(tabs && view !== 'home') tabs.scrollIntoView({ block:'start' });
@@ -943,7 +1091,6 @@ const MyTrip = (() => {
           <input id="tripBooking" class="search-box" type="url" maxlength="300" placeholder="https://calendly.com/your-name">` : ''}` : ''}
           ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
           <button class="btn" onclick="MyTrip.createProfile()">Join trip</button>
-          ${!staff && hasMyGear() ? `<p class="fine-print">The gear in My gear comes with you, so your staff can check it.</p>` : ''}
         </div>
         ${photo ? creditHtml(photo) : ''}
       </div></div>`;
@@ -1166,7 +1313,7 @@ const MyTrip = (() => {
       return html + `<p class="subtext">This trip doesn't need any of the gear the site checks.</p>` + gearExtrasHtml(exp.gearNeeds);
     }
     html += `<div class="readiness"><div class="readiness-num">${check.met} of ${check.total}</div>
-      <div><strong>${check.met === check.total ? `Ready, by ${listWord()}` : `meet ${listWord()}`}</strong>
+      <div><strong>${check.met === check.total ? `Ready, by ${listWord()}` : `meet ${listWord()}`}</strong>${check.unknown ? `<div class="fine-print">${check.unknown} more for your staff to check.</div>` : ''}
       <div class="fine-print">${hasList() ? 'Planned for' : 'Estimated'} ${esc(conditionsText(exp.gearNeeds))}.</div></div></div>`;
     html += `<div class="review-card ${review.key}">
       <div class="review-head"><strong>Staff check</strong>${chip(review)}</div>
@@ -1174,10 +1321,11 @@ const MyTrip = (() => {
       ${review.key === 'changed' ? `<p class="fine-print">You changed your gear after ${esc(me.review.byName)} checked it. They'll take another look.</p>` : ''}
       ${review.key === 'wait' ? `<p class="fine-print">Your Venture Fellows and guides can see this list.</p>` : ''}
     </div>`;
-    if(TripData.setGearPhoto) html += `<p class="fine-print">Add a photo of each item and its tag, so your staff can check it. Only you and your trip's staff can see them.</p>`;
+    const copyable = kitToCopy();
+    if(copyable) html += `<div class="review-card"><p class="fine-print" style="margin-top:0;">You have ${copyable} item${copyable === 1 ? '' : 's'} in GearWrangler's My gear.</p>
+      <button class="btn secondary small" onclick="MyTrip.copyKit()">Copy ${copyable === 1 ? 'it' : 'them'} to this trip</button></div>`;
+    html += `<p class="fine-print">For each item: type its name${TripData.setGearPhoto ? ', add a photo of it and its tag' : ''}, or shop for one. Only you and your trip's staff see this list${TripData.setGearPhoto ? ' and the photos' : ''}.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
     html += checkListHtml(check, me, previewing() ? 'view' : 'edit');
-    html += `<button class="btn" style="margin-top:16px;" onclick="${previewing() ? 'MyTrip.readOnly()' : `openMyGearForTrip('${esc(exp.id)}')`}">Add or change gear</button>
-      <p class="fine-print">Uses My gear: search, tag photo, or pick what it's good for. Changes show up here for your staff.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
     return html + gearExtrasHtml(exp.gearNeeds);
   }
   // The gear list's note, and things to bring that the site doesn't check.
@@ -2359,7 +2507,7 @@ const MyTrip = (() => {
     const member = { name, about:val('tripAbout'), joinedAt:new Date().toISOString(),
       role:staff ? (val('tripRole') || 'vf') : 'participant' };
     if(staff) member.bookingUrl = booking;
-    else { member.gear = snapshot(); member.gearUpdatedAt = new Date().toISOString(); }
+    else member.gear = {};
     if(s.busy) return;
     s.busy = true;
     let memberId = null;
@@ -2650,18 +2798,6 @@ const MyTrip = (() => {
   }
 
   // ---------- Hooks from the rest of the site ----------
-  // My gear changed: keep this person's trip copy in step.
-  async function gearChanged(){
-    if(!hasSession()) return;
-    try{
-      if(!s.checked) await resume();
-      if(!s.me || s.me.role !== 'participant' || s.preview) return;
-      s.me.gear = snapshot();
-      s.me.gearUpdatedAt = new Date().toISOString();
-      await TripData.saveMember(s.trip.id, s.me);
-      await refresh();
-    }catch(e){ console.error('Could not sync gear to the trip', e); }
-  }
   // The expedition list finished loading.
   function dataReady(){
     applyGearList();
@@ -2741,7 +2877,10 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, review:ro(guard(review)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, gearChanged, dataReady, refreshLinks, tabHtml, hasSession,
+    copy, dataReady,
+    editTripGear, tripGearSearch, shopTripGear,
+    pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
+    useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,
     editInfo:ro(editInfo), cancelInfo, saveInfo:ro(guard(saveInfo)), editTravel:ro(editTravel), cancelTravel,
     saveTravel:ro(guard(saveTravel)), copyTravel,
     removeTravel:ro(guard(removeTravel)), editMessage:ro(editMessage), saveMessage:ro(guard(saveMessage)), deleteMessage:ro(guard(deleteMessage)),

@@ -173,6 +173,19 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .check-name{ font-size:14.5px; font-weight:700; }
 .check-problem{ font-size:13px; color:#8A4B1F; margin-top:2px; }
 .check-body{ flex:1; min-width:0; }
+.check-list li.unknown .check-mark{ background:#E6E4DC; color:#4A4A40; }
+.check-unknown{ font-size:13px; color:var(--ink-soft); margin-top:2px; }
+.gear-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:8px; }
+.gear-actions .btn{ width:auto; min-height:34px; padding:6px 14px; font-size:13px; border-radius:999px; margin:0; }
+.trip-gear-editor{ margin-top:10px; padding:14px; border:1.5px solid var(--line); border-radius:12px; background:var(--white); }
+.trip-gear-editor .plan-label:first-child{ margin-top:0; }
+.trip-gear-editor .gear-result{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
+.trip-gear-editor .kit-name{ font-weight:700; font-size:14.5px; }
+.fit-note{ font-size:13px; margin-top:2px; }
+.fit-note.ok{ color:#2F4A27; }
+.fit-note.warn{ color:#8A4B1F; }
+.tg-typed{ margin-top:14px; }
+.tg-typed .form-error:empty{ display:none; }
 .gear-photos{ display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:8px; }
 .photo-add{
   display:inline-flex; align-items:center; min-height:36px; padding:6px 12px; border:1.5px dashed var(--line); border-radius:10px;

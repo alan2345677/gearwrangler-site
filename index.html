@@ -249,6 +249,10 @@
   .save-btn.saved{ background:var(--amber-soft); border-color:var(--amber); color:#5C4620; }
   .save-link{ font-size:12px; font-weight:700; color:var(--slate); cursor:pointer; text-decoration:underline; white-space:nowrap; }
   .save-link.saved{ color:var(--moss); }
+  button.save-link{ background:none; border:none; padding:0; font-family:inherit; }
+  .trip-shop-bar{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; margin:12px 0 4px;
+    padding:10px 14px; border-radius:10px; background:var(--amber-soft); border:1px solid var(--amber); font-size:14px; }
+  .trip-shop-bar .link-btn{ background:none; border:none; padding:4px 0; font:inherit; font-weight:700; text-decoration:underline; cursor:pointer; color:inherit; }
 
   details.info{ margin-top:22px; }
   details.info summary{ font-size:12.5px; color:var(--ink-soft); cursor:pointer; text-decoration:underline; }
@@ -594,6 +598,7 @@
   <!-- RESULTS -->
   <section class="screen" id="screen-results">
     <span class="back-link" onclick="goToStep(0)">← Adjust answers</span>
+    <div id="tripShopBar"></div>
     <h1 class="question" id="resultsTitle" style="margin-top:6px;">Your best-fit pick.</h1>
     <p class="subtext" id="resultsSub"></p>
     <div id="resultsTop"></div>
@@ -1697,6 +1702,24 @@ function resetStateForCategory(key){
   state.includeAmazon = true;
   state.priorities = [];
   state.forTrip = null;
+  tripShop = null;
+}
+// Shopping from a participant's expedition (My expedition → My gear → Shop): set to that trip's
+// needs, and what they pick is saved to that trip, not to My gear. { cat, name }
+let tripShop = null;
+function shopForMyTrip(cat, exp){
+  resetStateForCategory(cat);
+  state.sizingValue = sizingValueForCategory(cat, exp.gearNeeds);
+  state.forTrip = exp.name;
+  tripShop = { cat, name:exp.name };
+  buildTabs();
+  goToStep(1);
+}
+function endTripShop(){ tripShop = null; }
+const shoppingForTrip = () => !!(tripShop && tripShop.cat === state.category);
+function tripShopBarHtml(){
+  return `<div class="trip-shop-bar"><span>Shopping for <strong>${esc(tripShop.name)}</strong>. What you pick is saved to that trip.</span>
+    <button class="link-btn" onclick="endTripShop(); MyTrip.open('gear')">← Back to my expedition</button></div>`;
 }
 
 function switchCategory(key){
@@ -2003,6 +2026,8 @@ function renderResults(){
   if(state.forTrip && BACKPACKING_MAX_OZ[state.category]){
     document.getElementById('resultsSub').textContent += ` · backpacking gear only, for ${state.forTrip}`;
   }
+  const bar = document.getElementById('tripShopBar');
+  bar.innerHTML = shoppingForTrip() ? tripShopBarHtml() : '';
 
   const [c1, c2] = topContributors(top, cfg);
   const why = top.overBudget
@@ -2031,7 +2056,9 @@ function renderResults(){
         <div>${priceLine}</div>
         ${priceLinksFor(top)}
       </div>
-      <button class="save-btn${topSaved?' saved':''}" onclick="saveToKit('${top.id}')">${topSaved ? '✓ In My gear' : '+ Add to My gear'}</button>
+      ${shoppingForTrip()
+        ? `<button class="save-btn" onclick="MyTrip.useShopItem('${state.category}','${top.id}')">+ Use for my trip</button>`
+        : `<button class="save-btn${topSaved?' saved':''}" onclick="saveToKit('${top.id}')">${topSaved ? '✓ In My gear' : '+ Add to My gear'}</button>`}
     </div>
   `;
 
@@ -2050,7 +2077,9 @@ function renderResults(){
             <div class="alt-specs">${cfg.altSpecs(item)}</div>
             ${item.overBudget ? '' : `<div class="fit-label">${fitLabel(item, top)}</div>`}
             <div class="alt-actions">
-              <span class="save-link${saved?' saved':''}" onclick="saveToKit('${item.id}')">${saved ? '✓ In My gear' : 'Add to My gear'}</span>
+              ${shoppingForTrip()
+                ? `<button class="save-link" onclick="MyTrip.useShopItem('${state.category}','${item.id}')">Use for my trip</button>`
+                : `<span class="save-link${saved?' saved':''}" onclick="saveToKit('${item.id}')">${saved ? '✓ In My gear' : 'Add to My gear'}</span>`}
               <span class="alt-links">${priceLinksFor(item)}</span>
             </div>
           </div>
@@ -2121,7 +2150,6 @@ function kitEntryFor(cat, item){
 function gearChanged(){
   persistKit();
   updateKitButton();
-  MyTrip.gearChanged();
 }
 // From the Shop results.
 function saveToKit(itemId){

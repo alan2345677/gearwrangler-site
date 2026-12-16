@@ -94,6 +94,16 @@ Some trips don't need every section. A trip's **Venture Fellows** can turn off *
 
 A section that's off disappears for everyone on the trip: its tab, and its reminders on Home. Nothing is deleted: turn it back on and people's flights and 1-1 times are still there.
 
+## Participants' gear
+
+Each participant adds their gear inside their expedition, in **My expedition → My gear**. It's saved with that trip only, separate from GearWrangler's own **My gear** (which stays in their browser for planning). For each item on the trip's list they can:
+
+- **Type its name.** Matches from GearWrangler's list appear as they type, each saying whether it's good for this trip. If it isn't in the list, they save it as typed, with the number from the tag if they know it (like a sleeping bag's comfort rating), so the site can check it. Without a number, it's marked **?** for staff to check from the photos.
+- **Add photos** of the gear and its tag (below).
+- **Shop.** This opens GearWrangler's Shop set to this trip's conditions. What they pick is saved to the trip, and they're taken back to it.
+
+If someone already planned gear in GearWrangler's My gear, their trip offers a one-time **Copy them to this trip**. After that, the two don't affect each other.
+
 ## Photos of gear and tags
 
 In **My gear**, participants can add two photos for each piece of gear on the trip's list: one of the gear and one of its tag (the label with the model, size, or temperature rating). Their staff see the photos in **Gear check**, under that person, and can tap one to open it full size. The Gear check list also says how many photos each person has added.
