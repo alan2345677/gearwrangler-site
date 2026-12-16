@@ -50,6 +50,8 @@ const DemoTripData = (() => {
       return g ? [g.id, g.level || '', g.specs ? JSON.stringify(g.specs) : ''].join(':') + (g.typed ? ':' + g.name : '') : '-';
     });
     while(parts.length > 6 && parts[parts.length - 1] === '-') parts.pop();
+    const extra = Object.keys(gear).filter(k => /^x-/.test(k)).sort().map(k => k + '=' + ((gear[k] && gear[k].name) || ''));
+    if(extra.length) parts.push(extra.join(','));
     return parts.join('|');
   }
 
@@ -755,7 +757,7 @@ const MyTrip = (() => {
   function editTripGear(cat){
     s.gearEdit = cat; s.notice = '';
     render();
-    const input = cat && document.getElementById('tgName');
+    const input = cat && (document.getElementById('tgName') || document.getElementById('pkText'));
     if(input){ input.focus(); input.scrollIntoView({ block:'center' }); }
   }
   // Saves one kind of gear (or removes it, with null) on your trip profile.
@@ -840,13 +842,15 @@ const MyTrip = (() => {
   // Private (the gear-photos bucket in setup.sql). Shown through links that work for an hour.
   const PHOTO_KINDS = [['gear', 'Photo of the gear', 'Gear'], ['tag', 'Photo of the tag', 'Tag']];
   const photoLinks = {};  // path -> { url, at }
+  const itemLabel = key => /^x-/.test(key) ? ((packingItems().find(x => x.key === key) || {}).name || 'item') : gearLabel(key);
   const photoCount = m => Object.values(m.gearPhotos || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
   function gearPhotosHtml(member, cat, mode){
     if(!TripData.setGearPhoto) return '';  // the demo has nowhere to keep photos
     const mine = (member.gearPhotos || {})[cat] || {};
     const edit = mode === 'edit';
     const picker = (cat, kind, text) => `<input type="file" accept="image/*" class="sr-only" onchange="MyTrip.uploadGearPhoto('${cat}','${kind}',this)" aria-label="${esc(text)}">`;
-    const slots = PHOTO_KINDS.map(([kind, label, short]) => {
+    const kinds = /^x-/.test(cat) ? [['gear', 'Photo', 'Photo']] : PHOTO_KINDS;
+    const slots = kinds.map(([kind, label, short]) => {
       const photo = mine[kind];
       const busy = s.photoBusy === cat + '-' + kind;
       if(busy) return `<span class="photo-add busy" role="status">Uploading…</span>`;
@@ -854,12 +858,12 @@ const MyTrip = (() => {
         const link = photoLinks[photo.path];
         return `<div class="photo-slot">
           <a class="gear-photo" data-photo-path="${esc(photo.path)}" target="_blank" rel="noopener"${link ? ` href="${esc(link.url)}"` : ''}>
-            <img alt="${esc(short + ': ' + gearLabel(cat) + ', ' + member.name)}"${link ? ` src="${esc(link.url)}"` : ''}></a>
+            <img alt="${esc(short + ': ' + itemLabel(cat) + ', ' + member.name)}"${link ? ` src="${esc(link.url)}"` : ''}></a>
           <span class="photo-slot-label">${short}${photo.at ? ` · ${esc(shortStamp(photo.at))}` : ''}</span>
           ${edit ? `<span class="photo-slot-actions"><label class="link-btn-plain">Replace${picker(cat, kind, 'Replace ' + label.toLowerCase())}</label>
             <button class="link-btn-plain" onclick="MyTrip.removeGearPhoto('${cat}','${kind}')">Remove</button></span>` : ''}</div>`;
       }
-      return edit ? `<label class="photo-add">+ ${label}${picker(cat, kind, label + ': ' + gearLabel(cat))}</label>` : '';
+      return edit ? `<label class="photo-add">+ ${label}${picker(cat, kind, label + ': ' + itemLabel(cat))}</label>` : '';
     }).join('');
     return slots ? `<div class="gear-photos">${slots}</div>` : '';
   }
@@ -903,7 +907,7 @@ const MyTrip = (() => {
       s.me.gearPhotos = await TripData.setGearPhoto(s.trip.id, s.me.id, s.me.gearPhotos, cat, kind, blob);
     } finally { s.photoBusy = null; }
     await refresh();
-    s.notice = `${kind === 'tag' ? 'Tag photo' : 'Photo'} added for your ${esc(gearLabel(cat).toLowerCase())}. Your staff can see it.`;
+    s.notice = `${kind === 'tag' ? 'Tag photo' : 'Photo'} added for ${/^x-/.test(cat) ? esc(itemLabel(cat)) : 'your ' + esc(gearLabel(cat).toLowerCase())}. Your staff can see it.`;
     render();
   }
   async function removeGearPhoto(cat, kind){
@@ -1310,7 +1314,8 @@ const MyTrip = (() => {
       return html + `<p class="subtext">Gear needs for this trip haven't been estimated yet.</p>`;
     }
     if(!check.total){
-      return html + `<p class="subtext">This trip doesn't need any of the gear the site checks.</p>` + gearExtrasHtml(exp.gearNeeds);
+      return html + gearExtrasHtml(exp.gearNeeds) + (packingItems().length ? packingListHtml(me, previewing() ? 'view' : 'edit')
+        : `<p class="subtext">This trip doesn't need any of the gear the site checks.</p>`);
     }
     html += `<div class="readiness"><div class="readiness-num">${check.met} of ${check.total}</div>
       <div><strong>${check.met === check.total ? `Ready, by ${listWord()}` : `meet ${listWord()}`}</strong>${check.unknown ? `<div class="fine-print">${check.unknown} more for your staff to check.</div>` : ''}
@@ -1326,14 +1331,83 @@ const MyTrip = (() => {
       <button class="btn secondary small" onclick="MyTrip.copyKit()">Copy ${copyable === 1 ? 'it' : 'them'} to this trip</button></div>`;
     html += `<p class="fine-print">For each item: type its name${TripData.setGearPhoto ? ', add a photo of it and its tag' : ''}, or shop for one. Only you and your trip's staff see this list${TripData.setGearPhoto ? ' and the photos' : ''}.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
     html += checkListHtml(check, me, previewing() ? 'view' : 'edit');
-    return html + gearExtrasHtml(exp.gearNeeds);
+    return html + gearExtrasHtml(exp.gearNeeds) + packingListHtml(me, previewing() ? 'view' : 'edit');
   }
-  // The gear list's note, and things to bring that the site doesn't check.
+  // The gear list's note. (Its other items are the packing list below.)
   function gearExtrasHtml(needs){
-    if(!needs) return '';
-    const extras = needs.extras || [];
-    return (needs.note ? `<div class="review-card"><div class="review-head"><strong>From the gear list</strong></div><p class="info-notes">${esc(needs.note)}</p></div>` : '')
-      + (extras.length ? `<div class="section-label">Also bring</div><ul class="extras-list">${extras.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+    if(!needs || !needs.note) return '';
+    return `<div class="review-card"><div class="review-head"><strong>From the gear list</strong></div><p class="info-notes">${esc(needs.note)}</p></div>`;
+  }
+
+  // ---------- Packing list: the gear list's other items ----------
+  // The site doesn't check these. Participants say what they're bringing and can add a photo;
+  // staff see it. A line reads "Name (amount): notes". Each item's key comes from its name, so
+  // what people typed stays with the item when the notes change.
+  function packingItems(){
+    const exp = expedition();
+    const lines = (exp && exp.gearNeeds && exp.gearNeeds.extras) || [];
+    const seen = {};
+    return lines.map(line => {
+      const at = line.indexOf(': ');
+      const name = (at > 0 ? line.slice(0, at) : line).trim();
+      const notes = at > 0 ? line.slice(at + 2).trim() : '';
+      let key = 'x-' + (name.replace(/\([^)]*\)/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'item');
+      seen[key] = (seen[key] || 0) + 1;
+      if(seen[key] > 1) key += '-' + seen[key];
+      return { key, name, notes };
+    });
+  }
+  const packedInfo = (m, key) => (m.gear || {})[key] || null;
+  const hasPacked = (m, key) => !!(packedInfo(m, key) || ((m.gearPhotos || {})[key] || {}).gear);
+  function packingCount(m){
+    const items = packingItems();
+    return { done:items.filter(x => hasPacked(m, x.key)).length, total:items.length };
+  }
+  // mode: 'edit' (yours), or 'view' (staff, or a preview).
+  function packingListHtml(member, mode){
+    const items = packingItems();
+    if(!items.length) return '';
+    const edit = mode === 'edit';
+    const c = packingCount(member);
+    return `<div class="section-label">Packing list <span class="optional">· ${c.done} of ${c.total} added</span></div>
+      ${edit ? `<p class="fine-print">The site doesn't check these. Say what you're bringing${TripData.setGearPhoto ? ', or add a photo' : ''}, so your staff can see it.</p>` : ''}
+      <ul class="check-list packing-list">` + items.map(x => {
+        const info = packedInfo(member, x.key);
+        const done = hasPacked(member, x.key);
+        return `<li class="${done ? 'ok' : 'todo'}">
+          <span class="check-mark" aria-hidden="true">${done ? '✓' : ''}</span>
+          <div class="check-body"><div class="check-name">${esc(x.name)}</div>
+          ${x.notes ? `<div class="check-cat packing-notes">${esc(x.notes)}</div>` : ''}
+          ${info && info.name ? `<div class="packed-text">${edit ? 'You’re bringing' : 'Bringing'}: ${esc(info.name)}</div>` : ''}
+          ${edit && s.gearEdit === x.key ? `<div class="trip-gear-editor">
+              <label class="plan-label" for="pkText">What you're bringing <span class="optional">(brand, model, or a note)</span></label>
+              <input type="text" class="search-box" id="pkText" maxlength="120" autocomplete="off" value="${esc((info && info.name) || '')}">
+              <p class="form-error" id="tgError" role="alert"></p>
+              <div class="button-row"><button class="btn small" onclick="MyTrip.savePacked('${x.key}')">Save</button>
+              <button class="btn secondary small" onclick="MyTrip.editTripGear(null)">Cancel</button></div></div>`
+            : ''}
+          <div class="packing-actions">${edit && s.gearEdit !== x.key ? `<div class="gear-actions"><button class="btn secondary small" onclick="MyTrip.editTripGear('${x.key}')">${info ? 'Change' : 'Add details'}</button>
+              ${info ? `<button class="link-btn-plain" onclick="MyTrip.removePacked('${x.key}')">Remove</button>` : ''}</div>` : ''}
+          ${gearPhotosHtml(member, x.key, mode)}</div></div>
+          <span class="sr-only">${done ? 'Added' : 'Not added yet'}</span>
+        </li>`;
+      }).join('') + `</ul>`;
+  }
+  function savePacked(key){
+    const item = packingItems().find(x => x.key === key);
+    const text = val('pkText').replace(/\s+/g, ' ').slice(0, 120);
+    if(!item) return;
+    if(!text){
+      document.getElementById('tgError').textContent = 'Type what you’re bringing first.';
+      document.getElementById('pkText').focus();
+      return;
+    }
+    return saveTripGear(key, { name:text, extra:true }, `Saved: ${esc(item.name)}.`);
+  }
+  async function removePacked(key){
+    const item = packingItems().find(x => x.key === key);
+    if(!item || !confirm(`Remove what you typed for ${item.name}?`)) return;
+    return saveTripGear(key, null, `Removed what you typed for ${esc(item.name)}.`);
   }
 
   // ---------- Gear check (staff) ----------
@@ -1351,12 +1425,15 @@ const MyTrip = (() => {
       const added = Object.keys(m.gear || {}).length;
       const isOpen = s.open === m.id;
       const photos = photoCount(m);
+      const packing = packingCount(m);
       const summary = (!added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`)
+        + (packing.total && added ? ` · packing list ${packing.done} of ${packing.total}` : '')
         + (photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : '');
       let body = '';
       if(isOpen){
         body = `<div class="member-detail">
           ${check && check.total ? checkListHtml(check, m, 'view') : ''}
+          ${packingListHtml(m, 'view')}
           ${m.gearUpdatedAt ? `<p class="fine-print">Last changed ${esc(stamp(m.gearUpdatedAt))}.</p>` : ''}
           ${m.review ? `<p class="fine-print">Last check: ${esc(m.review.status === 'verified' ? 'verified' : 'changes requested')} by ${esc(m.review.byName)}, ${esc(stamp(m.review.at))}${m.review.note ? `: “${esc(m.review.note)}”` : ''}</p>` : ''}
           <label class="plan-label" for="note-${m.id}">Note to ${esc(m.name)} <span class="optional">(optional)</span></label>
@@ -2158,6 +2235,49 @@ const MyTrip = (() => {
   // (A function: index.html's PERSONAL_GEAR doesn't exist yet when this file loads.)
   const gearDefaults = () => ({ items:PERSONAL_GEAR.slice(), coldestTempF:40, tripLengthNights:5,
     terrain:'backpacking', rainLikelihood:'regular', headlampUse:'backpacking' });
+  // Ready-made gear lists. The admin reviews it in the form, then saves.
+  const PACKING_PRESETS = [{
+    label:'LGST-2600 Harpers Ferry (Spring 2027)',
+    list:{ items:['jacket', 'headlamp', 'baselayer', 'rainpants'], coldestTempF:20, rainLikelihood:'regular', headlampUse:'camp',
+      note:'Everything here is required: bring it to the Gear and Preparation class. Expect rain. March days run from the 30s to the high 50s °F, with nights in the 20s. Layer wool or synthetics, no cotton. Base layers: 1-2 tops and 1-2 bottoms. WLV provides your sleeping bag, foam sleeping pad, large backpack, tents, cooking gear, first aid, and navigation. To bring your own sleeping bag, check its specs with WLV first.',
+      extras:[
+        'Fleece top (1): Fleece jacket or wool sweater. No cotton jackets or hoodies.',
+        'Synthetic puffy jacket (1): Warm, synthetic-fill, and fits over your base layers and fleece.',
+        'Technical T-shirts (2): Lightweight synthetic or wool. No cotton.',
+        'Fleece pants (1): Heavier weight, to fit over your base layer bottoms. No cotton sweatpants.',
+        'Hiking pants (1): Nylon shell, quick-dry (track pants). No cotton blends or jeans.',
+        "Underwear and sports bras (2-3): Synthetic preferred. Women's cotton briefs are fine.",
+        'Sun hat (1): A baseball cap for sun protection.',
+        'Warm hat (1): Thick enough to keep your head and ears warm on cold nights.',
+        'Gloves (1): Wool or fleece.',
+        'Athletic sneakers (1): Sturdy, with good tread, for biking and hiking.',
+        'Wool socks (3): Mid-weight wool hiking socks. No cotton.',
+        'Water shoes or old sneakers (1): Sturdy, for the paddling section and getting in and out of boats.',
+        'Insulated mug or thermos (1): 12-20 oz, for hot drinks on cold mornings and evenings.',
+        'Bowl with a lid (1): Snap or screw-on lid. Sturdy, non-glass Tupperware works great.',
+        'Spoon (1): A sturdy metal spoon works fine.',
+        '32 oz water bottles (2): Nalgene-style, with a lid that seals.',
+        'Extra headlamp batteries: No handheld flashlights.',
+        "Watch (1): Doesn't need to be a smart watch. Keeping time matters on this trip.",
+        'Sunscreen (1): A small bottle, 3-6 oz.',
+        "Sunglasses (1): With a strap, so they don't get lost during activities.",
+        'Toiletries: Toothbrush, toothpaste, feminine hygiene supplies, etc. Travel sizes are perfect.',
+        "Medications, glasses, and contacts: Medications in a sealed ziplock bag, glasses in a case. You don't need a first aid kit.",
+        'Notebook and pen (1): For taking notes during the Venture.',
+        'Bandanas (1-2): Always handy.',
+        "Day pack (1): Fits two 32 oz bottles, a few layers, and a packed lunch. You'll wear it while biking."
+      ] }
+  }];
+  function usePackingPreset(i){
+    const preset = PACKING_PRESETS[i];
+    if(!preset || !s.gearDraft) return;
+    readGearDraft();
+    s.gearDraft = Object.assign(s.gearDraft, JSON.parse(JSON.stringify(preset.list)));
+    s.notice = '';
+    render();
+    const box = document.getElementById('glExtras');
+    if(box) box.scrollIntoView({ block:'center' });
+  }
   const GEAR_SELECTS = [['glTerrain', 'terrain', 'shoes', 'Terrain'], ['glRain', 'rainLikelihood', 'jacket', 'Rain'],
     ['glHeadlamp', 'headlampUse', 'headlamp', 'Headlamp use']];
   const wholeNumber = (v, lo, hi) => /^-?\d+$/.test(String(v).trim()) && +v >= lo && +v <= hi;
@@ -2186,9 +2306,11 @@ const MyTrip = (() => {
       <div class="gear-preview" id="glPreview" aria-live="polite">${gearPreviewHtml(d)}</div>
       <label class="plan-label" for="glNote">Note for the crew <span class="optional">(optional)</span></label>
       <textarea id="glNote" class="trip-textarea" maxlength="500" placeholder="Trekking poles strongly recommended.">${esc(d.note || '')}</textarea>
-      <label class="plan-label" for="glExtras">Also bring <span class="optional">(optional, one per line)</span></label>
-      <textarea id="glExtras" class="trip-textarea" rows="6" placeholder="Swimsuit&#10;Passport&#10;Water bottles, 2 liters">${esc((d.extras || []).join('\n'))}</textarea>
-      <p class="fine-print">The site lists these for participants but doesn't check them. Up to 40.</p>
+      <label class="plan-label" for="glExtras">Packing list <span class="optional">(optional, one item per line)</span></label>
+      <textarea id="glExtras" class="trip-textarea" rows="10" placeholder="Wool socks (3): Mid-weight, no cotton&#10;Headlamp batteries&#10;Bowl with lid: Sturdy, not glass">${esc((d.extras || []).join('\n'))}</textarea>
+      <p class="fine-print">Write each line as <strong>Item (amount): notes</strong>; the amount and notes are optional. The site doesn't check these: participants say what they're bringing and can add a photo, and staff see it. Up to 60 lines.</p>
+      <div class="preset-row"><span class="fine-print">Start from a packing list:</span>
+        ${PACKING_PRESETS.map((p, i) => `<button class="btn secondary small" type="button" onclick="MyTrip.usePackingPreset(${i})">${esc(p.label)}</button>`).join('')}</div>
       ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
       <div class="button-row">
         <button class="btn small" type="submit"${s.busy ? ' disabled' : ''}>${s.busy ? 'Saving…' : 'Save gear list'}</button>
@@ -2237,8 +2359,8 @@ const MyTrip = (() => {
     s.error = '';
     if(!wholeNumber(d.coldestTempF, -60, 110)) s.error = 'Add the coldest night, in whole °F between -60 and 110.';
     else if(!wholeNumber(d.tripLengthNights, 0, 60)) s.error = 'Add the number of nights, from 0 to 60.';
-    else if(d.extras.length > 40) s.error = 'Keep “Also bring” to 40 lines.';
-    else if(d.extras.some(x => x.length > 80)) s.error = 'Keep each “Also bring” line under 80 characters.';
+    else if(d.extras.length > 60) s.error = 'Keep the packing list to 60 lines.';
+    else if(d.extras.some(x => x.length > 200)) s.error = 'Keep each packing list line under 200 characters.';
     else if(!d.items.length && !d.extras.length && !String(d.note || '').trim()) s.error = 'Check at least one kind of gear, or add a note or something to bring.';
     if(s.error){ render(); return; }
     const list = { items:d.items, coldestTempF:+d.coldestTempF, tripLengthNights:+d.tripLengthNights,
@@ -2877,7 +2999,7 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, review:ro(guard(review)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, dataReady,
+    copy, dataReady, usePackingPreset, savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,

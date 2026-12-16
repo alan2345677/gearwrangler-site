@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 161 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 164 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -85,7 +85,7 @@ Until you do this, the newest buttons show "The database needs updating".
 All three are for super admins, from **Manage trips**:
 
 - **Photo:** upload a photo for a trip. It becomes the background of the trip's page and its join screen, in place of the site's photo for that expedition. Big photos are shrunk before upload. Photos are stored in the public `trip-photos` bucket: anyone with a photo's link can open it, but only super admins can upload, replace, or delete one. Add a credit if the photo isn't yours. **Use the site's photo** (or **Remove photo**) deletes the upload.
-- **Gear list:** choose which gear the site checks for this trip (sleeping bag, pad, backpack, rain jacket, footwear, headlamp), the conditions it checks against (coldest night, nights, terrain, rain, headlamp use), a note, and an **Also bring** list of anything else, one per line. It starts from the site's estimate. It applies to that trip only: its participants see it in My gear and Trip info, and its staff check gear against it. The public expedition finder still shows the estimate. **Go back to the estimate** deletes the trip's own list.
+- **Gear list:** choose which gear the site checks for this trip (sleeping bag, pad, backpack, rain jacket, footwear, headlamp), the conditions it checks against (coldest night, nights, terrain, rain, headlamp use), a note, and a **Packing list** of everything else, one item per line, written as `Item (amount): notes`. The site doesn't check packing list items: each participant says what they're bringing and can add a photo, and staff see it in Gear check. **LGST-2600 Harpers Ferry (Spring 2027)** fills in that course's list (rain jacket, rain pants, base layers, and headlamp checked; 25 packing list items). It starts from the site's estimate. It applies to that trip only: its participants see it in My gear and Trip info, and its staff check gear against it. The public expedition finder still shows the estimate. **Go back to the estimate** deletes the trip's own list.
 - **View as participant:** on a trip you've joined, click **View as participant** (in Manage trips or at the top of the trip). Pick a participant, or "Someone who just joined", and you'll see the trip exactly as they do: their gear, staff check, 1-1, private messages, and only the flights shared with them. It's read-only: nothing you click changes anything, and they aren't told. Click **Exit preview** to go back.
 
 ## Turning off 1-1s or Travel for a trip
@@ -100,13 +100,14 @@ Each participant adds their gear inside their expedition, in **My expedition →
 
 - **Type its name.** Matches from GearWrangler's list appear as they type, each saying whether it's good for this trip. If it isn't in the list, they save it as typed, with the number from the tag if they know it (like a sleeping bag's comfort rating), so the site can check it. Without a number, it's marked **?** for staff to check from the photos.
 - **Add photos** of the gear and its tag (below).
+- **Packing list items** (anything else on the trip's gear list): type what they're bringing and add a photo. The site doesn't check these.
 - **Shop.** This opens GearWrangler's Shop set to this trip's conditions. What they pick is saved to the trip, and they're taken back to it.
 
 If someone already planned gear in GearWrangler's My gear, their trip offers a one-time **Copy them to this trip**. After that, the two don't affect each other.
 
 ## Photos of gear and tags
 
-In **My gear**, participants can add two photos for each piece of gear on the trip's list: one of the gear and one of its tag (the label with the model, size, or temperature rating). Their staff see the photos in **Gear check**, under that person, and can tap one to open it full size. The Gear check list also says how many photos each person has added.
+In **My gear**, participants can add two photos for each piece of gear the site checks (one of the gear and one of its tag) and one photo for each packing list item. The tag is the label with the model, size, or temperature rating. Their staff see the photos in **Gear check**, under that person, and can tap one to open it full size. The Gear check list also says how many photos each person has added.
 
 The photos are private. They're kept in the **gear-photos** storage bucket, which isn't public: only the participant and their trip's staff (Venture Fellows, guides, and admins on the trip) can open them, through links that stop working after an hour. Only the participant can add, replace, or remove their own. Photos are shrunk to at most 2000 pixels before upload.
 

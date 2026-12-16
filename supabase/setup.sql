@@ -124,6 +124,15 @@ alter table public.trips add column if not exists photo jsonb
   check (photo is null or pg_column_size(photo) < 1000);
 alter table public.trips add column if not exists gear_list jsonb
   check (gear_list is null or pg_column_size(gear_list) < 8000);
+-- Room for a longer packing list (up to 60 lines of 200 characters).
+do $$ declare c text; begin
+  for c in select conname from pg_constraint where conrelid = 'public.trips'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) like '%gear_list%' loop
+    execute format('alter table public.trips drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.trips add constraint trips_gear_list_check
+  check (gear_list is null or pg_column_size(gear_list) < 24000);
 -- Added Dec 2026: sections turned off for a trip, e.g. { "oneOnOne": false, "travel": false }.
 -- Empty = everything on.
 alter table public.trips add column if not exists features jsonb
@@ -133,6 +142,15 @@ alter table public.trips add column if not exists features jsonb
 --   path is <trip id>/<member id>/<kind of gear>-<gear|tag>-<number>.jpg in the gear-photos bucket.
 alter table public.members add column if not exists gear_photos jsonb
   check (gear_photos is null or pg_column_size(gear_photos) < 6000);
+-- Room for a photo of each packing list item too.
+do $$ declare c text; begin
+  for c in select conname from pg_constraint where conrelid = 'public.members'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) like '%gear_photos%' loop
+    execute format('alter table public.members drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.members add constraint members_gear_photos_check
+  check (gear_photos is null or pg_column_size(gear_photos) < 30000);
 
 alter table public.trips         enable row level security;
 alter table public.members       enable row level security;
@@ -338,8 +356,9 @@ language sql immutable set search_path = '' as $$
   )), '{}'::jsonb)
 $$;
 
--- Gear photos, tidied: only the kinds of gear the site checks, and only files in this
--- participant's own folder, named the way the website names them.
+-- Gear photos, tidied: only the kinds of gear the site checks, plus packing list items
+-- (keys like x-wool-socks, made by the website from each item's name; a photo of the item
+-- only), and only files in this participant's own folder, named the way the website names them.
 create or replace function public.clean_gear_photo(f jsonb, p_trip text, p_member uuid, p_cat text, p_kind text) returns jsonb
 language sql immutable set search_path = '' as $$
   select case when jsonb_typeof(f) = 'object'
@@ -356,8 +375,11 @@ language sql immutable set search_path = '' as $$
   from (
     select k.cat, jsonb_strip_nulls(jsonb_build_object(
       'gear', public.clean_gear_photo(p->k.cat->'gear', p_trip, p_member, k.cat, 'gear'),
-      'tag',  public.clean_gear_photo(p->k.cat->'tag', p_trip, p_member, k.cat, 'tag'))) as v
-    from unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp', 'baselayer', 'rainpants']) as k(cat)
+      'tag',  case when k.cat !~ '^x-' then public.clean_gear_photo(p->k.cat->'tag', p_trip, p_member, k.cat, 'tag') end)) as v
+    from (select unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp', 'baselayer', 'rainpants']) as cat
+          union
+          (select e.key from jsonb_object_keys(case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end) as e(key)
+            where e.key ~ '^x-[a-z0-9-]{1,40}$' order by e.key limit 80)) as k(cat)
     where jsonb_typeof(p) = 'object' and jsonb_typeof(p->k.cat) = 'object'
   ) c
   where c.v <> '{}'::jsonb
@@ -639,12 +661,12 @@ begin
   if coalesce(g->>'rainLikelihood', '') not in ('casual', 'regular', 'sustained') then raise exception 'Pick how much rain to expect.'; end if;
   if coalesce(g->>'headlampUse', '') not in ('camp', 'backpacking', 'technical') then raise exception 'Pick how the headlamp gets used.'; end if;
   select coalesce(jsonb_agg(x.e order by x.n), '[]'::jsonb) into extras
-    from (select left(trim(a.e), 80) as e, min(a.n) as n
+    from (select left(trim(a.e), 200) as e, min(a.n) as n
           from jsonb_array_elements_text(case when jsonb_typeof(g->'extras') = 'array' then g->'extras' else '[]'::jsonb end)
                with ordinality as a(e, n)
           where trim(a.e) <> ''
-          group by left(trim(a.e), 80)) x;
-  if jsonb_array_length(extras) > 40 then raise exception 'Keep it to 40 extra items.'; end if;
+          group by left(trim(a.e), 200)) x;
+  if jsonb_array_length(extras) > 60 then raise exception 'Keep the packing list to 60 lines.'; end if;
   return jsonb_strip_nulls(jsonb_build_object(
     'items', items, 'coldestTempF', temp, 'tripLengthNights', nights,
     'terrain', g->>'terrain', 'rainLikelihood', g->>'rainLikelihood', 'headlampUse', g->>'headlampUse',

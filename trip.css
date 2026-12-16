@@ -185,6 +185,15 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .fit-note.ok{ color:#2F4A27; }
 .fit-note.warn{ color:#8A4B1F; }
 .tg-typed{ margin-top:14px; }
+.packing-list li.todo .check-mark{ background:none; border:1.5px solid var(--line); }
+.packing-list .check-name{ font-size:14.5px; }
+.packing-notes{ font-weight:400; margin-top:2px; }
+.packed-text{ font-size:13.5px; margin-top:4px; color:#2F4A27; font-weight:600; }
+.packing-actions{ display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; }
+.packing-actions:empty{ display:none; }
+.packing-actions .gear-actions, .packing-actions .gear-photos{ margin-top:8px; }
+.preset-row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:6px 0 4px; }
+.preset-row .btn{ width:auto; margin:0; }
 .tg-typed .form-error:empty{ display:none; }
 .gear-photos{ display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:8px; }
 .photo-add{
