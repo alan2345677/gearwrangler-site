@@ -356,6 +356,32 @@ language sql immutable set search_path = '' as $$
   )), '{}'::jsonb)
 $$;
 
+-- A staff check, item by item: { "<item>": { s: ok|fix, note, sig, by, at } }. Items are the
+-- kinds of gear the site checks and packing list items (x-...). sig is a short fingerprint of the
+-- item when it was checked, so the website can tell when it changes. Each item is signed with
+-- the name of the staff member who last changed it.
+create or replace function public.clean_review_items(p jsonb, old jsonb, by_name text) returns jsonb
+language sql stable set search_path = '' as $$
+  select nullif(coalesce(jsonb_object_agg(x.k, x.v), '{}'::jsonb), '{}'::jsonb)
+  from (
+    select e.key as k, jsonb_strip_nulls(jsonb_build_object(
+        's', e.value->>'s', 'note', c.note, 'sig', c.sig,
+        'by', case when c.same then old->e.key->>'by' else by_name end,
+        'at', case when c.same then old->e.key->'at' else to_jsonb(now()) end)) as v
+    from jsonb_each(case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end) as e
+    cross join lateral (select nullif(left(trim(coalesce(e.value->>'note', '')), 300), '') as note,
+                               left(coalesce(e.value->>'sig', ''), 64) as sig) n
+    cross join lateral (select n.note, n.sig,
+        coalesce(jsonb_typeof(old) = 'object' and old->e.key->>'s' = e.value->>'s'
+          and old->e.key->>'note' is not distinct from n.note
+          and coalesce(old->e.key->>'sig', '') = n.sig and old->e.key ? 'by', false) as same) c
+    where jsonb_typeof(e.value) = 'object' and e.value->>'s' in ('ok', 'fix')
+      and e.key ~ '^(bag|pad|pack|jacket|shoes|headlamp|baselayer|rainpants|x-[a-z0-9-]{1,40})$'
+    order by e.key
+    limit 100
+  ) x
+$$;
+
 -- Gear photos, tidied: only the kinds of gear the site checks, plus packing list items
 -- (keys like x-wool-socks, made by the website from each item's name; a photo of the item
 -- only), and only files in this participant's own folder, named the way the website names them.
@@ -865,16 +891,17 @@ begin
 
   new := old;
   if incoming is not null and incoming is distinct from old.review then
-    if coalesce(incoming->>'status', '') not in ('verified', 'changes') then
+    if coalesce(incoming->>'status', '') not in ('verified', 'changes', 'partial') then
       raise exception 'Unknown gear check.';
     end if;
-    new.review := jsonb_build_object(
+    new.review := jsonb_strip_nulls(jsonb_build_object(
       'status',  incoming->>'status',
       'note',    left(coalesce(incoming->>'note', ''), 500),
-      'gearSig', coalesce(incoming->>'gearSig', ''),
+      'gearSig', left(coalesce(incoming->>'gearSig', ''), 2000),
+      'items',   public.clean_review_items(incoming->'items', old.review->'items', me.name),
       'byId',    me.id,
       'byName',  me.name,
-      'at',      now());
+      'at',      now()));
   end if;
   return new;
 end $$;
@@ -975,6 +1002,7 @@ revoke execute on function
   public.members_guard(), public.messages_fill(), public.messages_edit(),
   public.clean_leg(jsonb), public.clean_travel(jsonb), public.set_trip_info(text, jsonb),
   public.clean_gear_photo(jsonb, text, uuid, text, text), public.clean_gear_photos(jsonb, text, uuid),
+  public.clean_review_items(jsonb, jsonb, text),
   public.can_use_gear_photo(text, boolean),
   public.is_admin(), public.admin_only(), public.check_new_codes(text, text, text), public.admin_trips(),
   public.admin_add_trip(text, text, text, date, date, text, text, text),

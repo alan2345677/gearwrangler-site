@@ -96,6 +96,14 @@ begin
   if ((select name from public.members where id = m_p1) = 'Maya Rao') is not true then raise exception 'Check failed: %', 'staff can''t rename participants'; end if;
   if ((select review->>'status' from public.members where id = m_p1) = 'verified') is not true then raise exception 'Check failed: %', 'staff can verify gear'; end if;
   if ((select review->>'byName' from public.members where id = m_p1) = 'Sam Okafor') is not true then raise exception 'Check failed: %', 'the check is signed with the real staff name'; end if;
+  update public.members set review = '{"status":"partial","items":{"bag":{"s":"ok","sig":"a1","by":"Faker"},
+      "x-wool-socks":{"s":"fix","note":"  Need 3 pairs. "},"tent":{"s":"ok"},"pad":{"s":"maybe"}}}' where id = m_p1;
+  j := (select review->'items' from public.members where id = m_p1);
+  if (j->'bag'->>'by' = 'Sam Okafor' and j->'bag'->>'sig' = 'a1' and j->'x-wool-socks'->>'note' = 'Need 3 pairs.'
+      and not j ? 'tent' and not j ? 'pad' and j->'bag' ? 'at') is not true then raise exception 'Check failed: %', 'staff can check gear item by item, signed with their name'; end if;
+  update public.members set review = '{"status":"verified","items":{"bag":{"s":"ok","sig":"a1"},"x-wool-socks":{"s":"ok"}}}' where id = m_p1;
+  if ((select review->'items'->'x-wool-socks'->>'s' from public.members where id = m_p1) = 'ok'
+      and (select review->>'status' from public.members where id = m_p1) = 'verified') is not true then raise exception 'Check failed: %', 'staff can mark every item OK'; end if;
   update public.members set review = '{"status":"verified"}' where id = m_b;
   get diagnostics n = row_count;
   if (n = 0) is not true then raise exception 'Check failed: %', 'staff can''t check gear on another trip'; end if;
