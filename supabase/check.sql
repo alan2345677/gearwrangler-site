@@ -355,12 +355,12 @@ begin
   if ((select x->>'gearList' from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a') is null) is not true then raise exception 'Check failed: %', 'going back clears the gear list'; end if;
   j := public.admin_set_gear_list('zz-check-a', jsonb_build_object('items', '[]'::jsonb, 'coldestTempF', 20, 'tripLengthNights', 4,
     'terrain', 'light', 'rainLikelihood', 'regular', 'headlampUse', 'camp',
-    'extras', (select jsonb_agg(i || ' ' || repeat('x', 190)) from generate_series(1, 60) i)));
+    'extras', (select jsonb_agg(g.k || ' ' || repeat('x', 190)) from generate_series(1, 60) as g(k))));
   if (jsonb_array_length(j->'extras') = 60 and length(j->'extras'->>0) = 192) is not true then raise exception 'Check failed: %', 'a packing list can have 60 lines of up to 200 characters'; end if;
   begin
     perform public.admin_set_gear_list('zz-check-a', jsonb_build_object('items', '[]'::jsonb, 'coldestTempF', 20, 'tripLengthNights', 4,
       'terrain', 'light', 'rainLikelihood', 'regular', 'headlampUse', 'camp',
-      'extras', (select jsonb_agg('item ' || i) from generate_series(1, 61) i))); ok := false;
+      'extras', (select jsonb_agg('item ' || g.k) from generate_series(1, 61) as g(k)))); ok := false;
   exception when others then ok := sqlerrm like '%60 lines%';
   end;
   if (ok) is not true then raise exception 'Check failed: %', 'a packing list is capped at 60 lines'; end if;
