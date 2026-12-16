@@ -372,6 +372,32 @@ const LiveTripData = (() => {
     async adminLeave(tripId){ await run(sb().rpc('admin_leave_trip', { p_trip:tripId })); },
     async adminAdd(email){ return (await run(sb().rpc('admin_add_admin', { p_email:email }))) || []; },
     async adminRemove(userId){ return (await run(sb().rpc('admin_remove_admin', { p_user:userId }))) || []; },
+
+    // Trip photos live in the public trip-photos bucket, one folder per trip. Only super admins
+    // can upload or delete there (storage policies in setup.sql).
+    photoUrl(path){
+      return TRIP_CONFIG.supabaseUrl + '/storage/v1/object/public/trip-photos/' + String(path).split('/').map(encodeURIComponent).join('/');
+    },
+    // blob: an image already resized to JPEG. Uploads it, points the trip at it, then deletes
+    // the trip's old photo. Returns the saved photo.
+    // With no blob, only the credit changes.
+    async adminSetPhoto(tripId, blob, credit, oldPath){
+      if(!blob) return run(sb().rpc('admin_set_trip_photo', { p_trip:tripId, p_path:oldPath, p_credit:credit || null }));
+      const path = `${tripId}/photo-${Date.now()}.jpg`;
+      await run(sb().storage.from('trip-photos').upload(path, blob, { contentType:'image/jpeg', cacheControl:'31536000', upsert:false }));
+      let photo;
+      try{ photo = await run(sb().rpc('admin_set_trip_photo', { p_trip:tripId, p_path:path, p_credit:credit || null })); }
+      catch(e){ sb().storage.from('trip-photos').remove([path]).catch(() => {}); throw e; }
+      if(oldPath) sb().storage.from('trip-photos').remove([oldPath]).catch(e => console.error(e));
+      return photo;
+    },
+    // Back to the site's own photo for the expedition.
+    async adminClearPhoto(tripId, oldPath){
+      await run(sb().rpc('admin_set_trip_photo', { p_trip:tripId, p_path:null, p_credit:null }));
+      if(oldPath) sb().storage.from('trip-photos').remove([oldPath]).catch(e => console.error(e));
+    },
+    // list = null goes back to the site's estimate. The database tidies and checks it (clean_gear_list).
+    async adminSetGearList(tripId, list){ return run(sb().rpc('admin_set_gear_list', { p_trip:tripId, p_list:list })); },
     reset(){}
   };
 })();
@@ -410,8 +436,10 @@ const MyTrip = (() => {
     return { step:'code', view:'home', trip:null, role:null, code:null, me:null, members:[], messages:[],
       error:'', notice:'', msgTab:'board', thread:null, open:null, editing:false, loaded:false,
       checked:false, user:null, authMode:'signin', email:'', busy:false, travelEdit:false, infoEdit:false, editMsg:null, manage:null,
-      admin:false, adminTrips:[], adminEdit:null, adminDraft:null, admins:[], adminError:'',
-      myTrips:[], adminName:'' };
+      admin:false, adminTrips:[], adminEdit:null, adminPanel:null, adminDraft:null, admins:[], adminError:'',
+      myTrips:[], adminName:'', gearDraft:null,
+      // Super admins viewing a trip as one of its participants: { realId, asId }, read-only.
+      preview:null, previewPick:false };
   }
 
   // ---------- Session: which trip and which person, in this browser ----------
@@ -430,6 +458,7 @@ const MyTrip = (() => {
   // The saved session is only a hint for the nav (and who you are in the demo).
   async function resume(){
     s.checked = true;
+    s.preview = null; s.previewPick = false;
     if(TripData.needsAuth){
       s.user = await TripData.user();
       if(!s.user){ writeSession(null); s.step = 'signin'; return false; }
@@ -447,34 +476,65 @@ const MyTrip = (() => {
       // Super admins who aren't on a trip land on Manage trips.
       if(s.step !== 'profile') s.step = 'code';
       if(s.admin && s.step === 'code') await loadAdmin();
-      refreshLinks(); buildTabs();
+      applyGearList(); refreshLinks(); buildTabs();
       return false;
     }
     writeSession({ code:found.code, memberId:found.memberId, tripId:found.trip.id });
     s.step = 'in';
     s.loaded = true;
-    refreshLinks(); buildTabs();
+    applyGearList(); refreshLinks(); buildTabs();
     return true;
   }
   async function refresh(memberId){
-    const id = memberId || (s.me && s.me.id);
+    const id = memberId || (s.preview ? s.preview.realId : s.me && s.me.id);
     s.members = await TripData.listMembers(s.trip.id);
     s.messages = (await TripData.listMessages(s.trip.id)).sort((a, b) => a.at.localeCompare(b.at));
     s.me = s.members.find(m => m.id === id) || null;
+    if(s.preview && s.me){
+      // Viewing as a participant: they become "me" for drawing the screens, read-only.
+      let as = s.members.find(m => m.id === s.preview.asId);
+      if(s.preview.asId === NEWCOMER){ as = newcomer(); s.members.push(as); }
+      if(as && as.role === 'participant') s.me = as;
+      else { s.preview = null; s.notice = 'That person is no longer a participant, so the preview ended.'; }
+    } else s.preview = null;
   }
 
   // The trip itself (its trip info can change while you're here). Live only.
   async function refreshTrip(){
     const found = await TripData.myMembership(readSession());
-    if(found && s.trip && found.trip.id === s.trip.id) s.trip = found.trip;
+    if(found && s.trip && found.trip.id === s.trip.id){ s.trip = found.trip; applyGearList(); }
   }
+
+  // ---------- A trip's own gear list ----------
+  // Super admins can give a trip its own gear list (Manage trips > Gear list). It replaces the
+  // site's estimate for that trip here, and in My gear and Shop while you're on the trip, by
+  // standing in for the expedition's gearNeeds in the list loaded from expeditions.json.
+  const estimates = new Map();  // expedition id -> its gearNeeds from expeditions.json
+  function estimateFor(expeditionId){
+    if(estimates.has(expeditionId)) return estimates.get(expeditionId);
+    const e = (expeditionList || []).find(x => x.id === expeditionId);
+    return e ? e.gearNeeds || null : null;
+  }
+  function applyGearList(){
+    if(!expeditionList) return;
+    estimates.forEach((needs, id) => {
+      const e = expeditionList.find(x => x.id === id);
+      if(e){ if(needs) e.gearNeeds = needs; else delete e.gearNeeds; }
+    });
+    estimates.clear();
+    const list = s.trip && s.trip.gearList;
+    const e = list && expeditionList.find(x => x.id === s.trip.expeditionId);
+    if(e){ estimates.set(e.id, e.gearNeeds || null); e.gearNeeds = list; }
+  }
+  const hasList = () => !!(s.trip && s.trip.gearList);
+  const listWord = () => hasList() ? 'the gear list' : 'our estimate';
 
   // ---------- Small helpers ----------
   const isStaff = m => m && (m.role === 'vf' || m.role === 'guide' || m.role === 'admin');
   const participants = () => s.members.filter(m => m.role === 'participant');
   // Super admins on this trip manage anyone; its Venture Fellows manage participants and guides.
   // Mirrors can_manage in setup.sql, which is what actually decides.
-  const canManageRole = role => !!s.me && (s.admin || (s.me.role === 'vf' && (role === 'participant' || role === 'guide')));
+  const canManageRole = role => !!s.me && !s.preview && (s.admin || (s.me.role === 'vf' && (role === 'participant' || role === 'guide')));
   const canManage = m => !!m && !!s.me && m.id !== s.me.id && canManageRole(m.role);
   const staffMembers = () => s.members.filter(isStaff);
   function initials(name){
@@ -494,12 +554,34 @@ const MyTrip = (() => {
   function expedition(){
     if(!s.trip) return null;
     const live = (expeditionList || []).find(e => e.id === s.trip.expeditionId);
-    return live || Object.assign({ id:s.trip.expeditionId }, s.trip.fallback);
+    const exp = live || Object.assign({ id:s.trip.expeditionId }, s.trip.fallback);
+    return s.trip.gearList ? Object.assign({}, exp, { gearNeeds:s.trip.gearList }) : exp;
   }
-  function photoFor(exp){
+  // The trip's own photo if a super admin uploaded one, otherwise the site's photo for the expedition.
+  function photoFor(exp, trip){
+    trip = trip === undefined ? s.trip : trip;
+    if(trip && trip.photo && trip.photo.path && TripData.photoUrl){
+      return { file:TripData.photoUrl(trip.photo.path), credit:trip.photo.credit || '', own:true };
+    }
     const id = (exp && exp.id) || '';
     return PHOTOS.find(p => id.includes(p.match)) || null;
   }
+
+  // ---------- Viewing as a participant (super admins) ----------
+  // Read-only: the screens are drawn as that participant sees them, and every change is refused.
+  const NEWCOMER = 'preview-newcomer';
+  function newcomer(){
+    return { id:NEWCOMER, name:'New participant', about:'', role:'participant', gear:{}, gearUpdatedAt:null,
+      review:null, oneOnOne:null, joinedAt:new Date().toISOString(), travel:null, travelShared:false };
+  }
+  const previewing = () => !!s.preview;
+  function readOnly(){
+    s.notice = 'You’re viewing this trip as a participant, so nothing can be changed here. Click <strong>Exit preview</strong> to make changes.';
+    render();
+    window.scrollTo({ top:0 });
+  }
+  // Wraps an action so it does nothing (but says why) while previewing.
+  const ro = fn => (...args) => previewing() ? readOnly() : fn(...args);
   function inviteLink(code){
     return location.origin + location.pathname + '#trip=' + encodeURIComponent(code);
   }
@@ -602,7 +684,11 @@ const MyTrip = (() => {
   function friendly(e){
     const msg = String((e && (e.message || e.error_description)) || e || '');
     const code = (e && e.code) || '';
+    if(e && e.plain) return msg;  // written for people already (plainError)
     if(msg === 'too_many') return 'Too many wrong codes. Wait an hour, then try again.';
+    if(/bucket not found/i.test(msg) || code === 'PGRST202' || /could not find the function/i.test(msg)) return 'The database needs updating: run the latest supabase/setup.sql in Supabase, then try again.';
+    if(/row-level security|unauthorized/i.test(msg)) return 'Only super admins can do that.';
+    if(/payload too large|exceeded the maximum allowed size/i.test(msg)) return 'That photo is too big. Try another one.';
     if(msg === 'not_yours') return "That message couldn't be changed. It may already be deleted. You can only change your own.";
     if(/invalid login credentials/i.test(msg)) return "That email and password don't match.";
     if(/already (been )?registered|already exists/i.test(msg) || code === 'user_already_exists') return 'That email already has an account. Sign in instead.';
@@ -616,6 +702,8 @@ const MyTrip = (() => {
     if(code === 'P0001' && msg) return msg;  // a plain-language message written in setup.sql
     return 'Something went wrong. Try again.';
   }
+
+  const plainError = msg => Object.assign(new Error(msg), { plain:true });
 
   // Loading, or the server couldn't be reached.
   function statusHtml(){
@@ -699,7 +787,7 @@ const MyTrip = (() => {
     const photo = photoFor(exp);
     const staff = s.role === 'staff';
     return `<div class="trip-shell">${demoBar()}
-      <div class="join-stage photo" ${photo ? `style="background-image:url('${photo.file}')"` : ''}>
+      <div class="join-stage photo" ${photo ? `style="background-image:url('${cssUrl(photo.file)}')"` : ''}>
         <div class="join-card">
           <span class="back-link" onclick="MyTrip.startOver()">← Different code</span>
           <div class="eyebrow">${staff ? 'Joining as staff' : "You're in"}</div>
@@ -723,8 +811,11 @@ const MyTrip = (() => {
   }
 
   function creditHtml(photo){
+    if(photo.own) return photo.credit ? `<span class="photo-credit">${esc(/^photo/i.test(photo.credit) ? photo.credit : 'Photo: ' + photo.credit)}</span>` : '';
     return `<a class="photo-credit" href="${esc(photo.page)}" target="_blank" rel="noopener">Photo: ${esc(photo.credit)}, ${esc(photo.license)}</a>`;
   }
+  // For a background-image url('…') inside an HTML attribute.
+  const cssUrl = url => esc(String(url).replace(/['"\\()\s]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()));
 
   // Step 3: the trip itself.
   function shellHtml(){
@@ -743,16 +834,20 @@ const MyTrip = (() => {
     const needsLook = staff ? participants().filter(m => reviewState(m).key !== 'ok' && Object.keys(m.gear || {}).length).length : 0;
     const waiting = staff ? participants().filter(m => awaitingReply(m.id)).length : 0;
     const badge = { gear:needsLook, messages:waiting };
-    return `<div class="trip-shell">${demoBar()}
-      <header class="trip-hero${big ? ' big' : ''}" ${photo ? `style="background-image:url('${photo.file}')"` : ''}>
+    const navButtons = s.preview
+      ? `<button class="trip-signout" onclick="MyTrip.exitPreview()">Exit preview</button>`
+      : `${s.admin ? `<button class="trip-signout" onclick="MyTrip.openPreview()">View as participant</button>` : ''}
+            ${s.myTrips.length > 1 ? `<button class="trip-signout" onclick="MyTrip.openTrips()">Switch trip</button>` : ''}
+            ${s.admin ? `<button class="trip-signout" onclick="MyTrip.openAdmin()">Admin</button>` : ''}
+            <button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button>`;
+    return `<div class="trip-shell${s.preview ? ' previewing' : ''}">${demoBar()}${previewBarHtml()}
+      <header class="trip-hero${big ? ' big' : ''}" ${photo ? `style="background-image:url('${cssUrl(photo.file)}')"` : ''}>
         <div class="trip-hero-overlay"></div>
         <nav class="trip-nav">
           <span class="trip-nav-link" onclick="goToHero()">← Handbook</span>
           <span class="trip-nav-right">
             <span class="trip-nav-who">${esc(s.me.name)}<span class="hide-sm"> · ${esc(ROLE_LABEL[s.me.role])}</span></span>
-            ${s.myTrips.length > 1 ? `<button class="trip-signout" onclick="MyTrip.openTrips()">Switch trip</button>` : ''}
-            ${s.admin ? `<button class="trip-signout" onclick="MyTrip.openAdmin()">Admin</button>` : ''}
-            <button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button>
+            ${navButtons}
           </span>
         </nav>
         <div class="trip-hero-content">
@@ -768,8 +863,62 @@ const MyTrip = (() => {
       </nav>
       <main class="trip-inner">
         ${s.notice ? `<div class="trip-notice" role="status">${s.notice}</div>` : ''}
+        ${s.previewPick && !s.preview ? previewPickHtml() : ''}
         ${viewHtml(staff)}
       </main></div>`;
+  }
+  // Shown across the top while a super admin views the trip as a participant.
+  function previewBarHtml(){
+    if(!s.preview) return '';
+    const who = s.preview.asId === NEWCOMER ? 'someone who just joined' : esc(s.me.name);
+    return `<div class="preview-bar" role="status">
+      <span><strong>Viewing as ${who}</strong>, a participant. Read-only: you see what they see, and nothing can be changed.</span>
+      <button class="btn small" onclick="MyTrip.exitPreview()">Exit preview</button></div>`;
+  }
+  // Pick whose view to see.
+  function previewPickHtml(){
+    const people = participants().slice().sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="edit-card preview-pick">
+      <div class="person-name">View this trip as a participant</div>
+      <p class="fine-print">See exactly what they see: their gear, staff check, 1-1, private messages, and the flights shared with them. It's read-only, and they won't know.</p>
+      <button class="member-head trip-pick" onclick="MyTrip.previewAs('${NEWCOMER}')">
+        <span class="person-body"><span class="person-name">Someone who just joined</span>
+        <span class="person-sub">No gear, flights, or messages yet</span></span><span class="task-go" aria-hidden="true">›</span></button>
+      ${people.map(m => `<button class="member-head trip-pick" onclick="MyTrip.previewAs('${esc(m.id)}')">
+        <span class="avatar" aria-hidden="true">${esc(initials(m.name))}</span>
+        <span class="person-body"><span class="person-name">${esc(m.name)}</span>
+        <span class="person-sub">${esc(reviewState(m).label)}${m.oneOnOne ? ' · 1-1 booked' : ''}</span></span>
+        <span class="task-go" aria-hidden="true">›</span></button>`).join('')}
+      ${people.length ? '' : `<p class="fine-print">No participants have joined yet.</p>`}
+      <div class="button-row"><button class="btn secondary small" onclick="MyTrip.closePreviewPick()">Cancel</button></div>
+    </div>`;
+  }
+  function openPreview(){
+    if(!s.admin || !s.me) return;
+    s.previewPick = true; s.notice = ''; s.error = '';
+    render();
+    const el = document.querySelector('.preview-pick');
+    if(el) el.scrollIntoView({ block:'start' });
+  }
+  function closePreviewPick(){ s.previewPick = false; render(); }
+  async function previewAs(memberId){
+    if(!s.admin || !s.me || s.preview) return;
+    s.preview = { realId:s.me.id, asId:memberId };
+    s.previewPick = false; s.notice = ''; s.error = '';
+    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null;
+    s.open = null; s.thread = null; s.msgTab = 'board'; s.view = 'home';
+    await refresh();
+    render();
+    window.scrollTo({ top:0 });
+  }
+  async function exitPreview(){
+    if(!s.preview) return;
+    const realId = s.preview.realId;
+    s.preview = null; s.notice = ''; s.error = ''; s.thread = null; s.msgTab = 'board';
+    s.travelEdit = false; s.open = null;
+    await refresh(realId);
+    render();
+    window.scrollTo({ top:0 });
   }
   function viewHtml(staff){
     if(!expeditionList && !expeditionLoadFailed && s.view === 'gear') return `<p class="subtext">Loading…</p>`;
@@ -798,7 +947,8 @@ const MyTrip = (() => {
     const board = s.messages.filter(m => !m.thread);
     const latest = board[board.length - 1];
     let gearSub = 'Add what you own and we’ll check it.';
-    if(check) gearSub = check.met === check.total ? 'Everything meets our estimate.' : `${check.met} of ${check.total} meet our estimate.`;
+    if(check && !check.total) gearSub = 'See what to bring.';
+    else if(check) gearSub = check.met === check.total ? `Everything meets ${listWord()}.` : `${check.met} of ${check.total} meet ${listWord()}.`;
     let reviewSub = 'Your staff will look once your gear is in.';
     if(review.key === 'ok') reviewSub = `Verified by ${esc(me.review.byName)}.`;
     else if(review.key === 'warn') reviewSub = `${esc(me.review.byName)} asked for changes.`;
@@ -854,6 +1004,7 @@ const MyTrip = (() => {
       <div class="person-body"><div class="person-name">${esc(m.name)}</div></div>${right}</div>`;
   }
   function deviceHtml(){
+    if(s.preview) return '';
     if(!TripData.isDemo) return s.user ? `<p class="fine-print trip-device">Signed in as ${esc(s.user.email)}. Sign in with it on any device.</p>` : '';
     return `<details class="info trip-device"><summary>Using another device?</summary>
       <p>Open your personal link there. Keep it to yourself: it opens your profile.</p>
@@ -870,9 +1021,12 @@ const MyTrip = (() => {
     if(!check){
       return html + `<p class="subtext">Gear needs for this trip haven't been estimated yet.</p>`;
     }
+    if(!check.total){
+      return html + `<p class="subtext">This trip doesn't need any of the gear the site checks.</p>` + gearExtrasHtml(exp.gearNeeds);
+    }
     html += `<div class="readiness"><div class="readiness-num">${check.met} of ${check.total}</div>
-      <div><strong>${check.met === check.total ? 'Ready, by our estimate' : 'meet our estimate'}</strong>
-      <div class="fine-print">Estimated ${esc(conditionsText(exp.gearNeeds))}.</div></div></div>`;
+      <div><strong>${check.met === check.total ? `Ready, by ${listWord()}` : `meet ${listWord()}`}</strong>
+      <div class="fine-print">${hasList() ? 'Planned for' : 'Estimated'} ${esc(conditionsText(exp.gearNeeds))}.</div></div></div>`;
     html += `<div class="review-card ${review.key}">
       <div class="review-head"><strong>Staff check</strong>${chip(review)}</div>
       ${me.review && me.review.note && review.key !== 'changed' ? `<p class="review-note">“${esc(me.review.note)}”<span class="review-by">${esc(me.review.byName)} · ${esc(stamp(me.review.at))}</span></p>` : ''}
@@ -880,9 +1034,16 @@ const MyTrip = (() => {
       ${review.key === 'wait' ? `<p class="fine-print">Your Venture Fellows and guides can see this list.</p>` : ''}
     </div>`;
     html += checkListHtml(check);
-    html += `<button class="btn" style="margin-top:16px;" onclick="openMyGearForTrip('${esc(exp.id)}')">Add or change gear</button>
-      <p class="fine-print">Uses My gear: search, tag photo, or pick what it's good for. Changes show up here for your staff. Wharton's gear list is final.</p>`;
-    return html;
+    html += `<button class="btn" style="margin-top:16px;" onclick="${previewing() ? 'MyTrip.readOnly()' : `openMyGearForTrip('${esc(exp.id)}')`}">Add or change gear</button>
+      <p class="fine-print">Uses My gear: search, tag photo, or pick what it's good for. Changes show up here for your staff.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
+    return html + gearExtrasHtml(exp.gearNeeds);
+  }
+  // The gear list's note, and things to bring that the site doesn't check.
+  function gearExtrasHtml(needs){
+    if(!needs) return '';
+    const extras = needs.extras || [];
+    return (needs.note ? `<div class="review-card"><div class="review-head"><strong>From the gear list</strong></div><p class="info-notes">${esc(needs.note)}</p></div>` : '')
+      + (extras.length ? `<div class="section-label">Also bring</div><ul class="extras-list">${extras.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
   }
 
   // ---------- Gear check (staff) ----------
@@ -892,18 +1053,18 @@ const MyTrip = (() => {
     const order = m => !Object.keys(m.gear || {}).length ? 4 : { warn:0, changed:1, wait:2, ok:3 }[reviewState(m).key];
     const sorted = people.slice().sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
     let html = `<h2 class="trip-h2" tabindex="-1">Gear check.</h2>
-      <p class="subtext">The site checks each list against our estimate. You make the call.</p>`;
+      <p class="subtext">The site checks each list against ${listWord()}. You make the call.</p>`;
     if(!people.length) return html + `<p class="exp-empty">No participants yet. Share the participant code from Home.</p>`;
     html += sorted.map(m => {
       const check = gearCheck(m);
       const state = reviewState(m);
       const added = Object.keys(m.gear || {}).length;
       const isOpen = s.open === m.id;
-      const summary = !added ? 'No gear added yet' : check ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`;
+      const summary = !added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`;
       let body = '';
       if(isOpen){
         body = `<div class="member-detail">
-          ${check ? checkListHtml(check) : ''}
+          ${check && check.total ? checkListHtml(check) : ''}
           ${m.gearUpdatedAt ? `<p class="fine-print">Last changed ${esc(stamp(m.gearUpdatedAt))}.</p>` : ''}
           ${m.review ? `<p class="fine-print">Last check: ${esc(m.review.status === 'verified' ? 'verified' : 'changes requested')} by ${esc(m.review.byName)}, ${esc(stamp(m.review.at))}${m.review.note ? `: “${esc(m.review.note)}”` : ''}</p>` : ''}
           <label class="plan-label" for="note-${m.id}">Note to ${esc(m.name)} <span class="optional">(optional)</span></label>
@@ -920,7 +1081,7 @@ const MyTrip = (() => {
           ${chip(state)}
         </button>${body}</div>`;
     }).join('');
-    return html;
+    return html + gearExtrasHtml(expedition().gearNeeds);
   }
 
   // ---------- Crew ----------
@@ -1081,7 +1242,8 @@ const MyTrip = (() => {
       ['Cost', esc(cost)],
       ['Program page', url ? `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener">Wharton's page ↗</a>` : '']
     ]);
-    if(needs.coldestTempF != null || needs.rainLikelihood) html += `<p class="fine-print">Weather and terrain are our estimates. Your staff and Wharton have the final word.</p>`;
+    if(hasList()) html += `<p class="fine-print">Weather and terrain are from this trip's gear list.</p>`;
+    else if(needs.coldestTempF != null || needs.rainLikelihood) html += `<p class="fine-print">Weather and terrain are our estimates. Your staff and Wharton have the final word.</p>`;
 
     const info = s.trip.info;
     html += `<div class="section-label">From your staff</div>`;
@@ -1413,6 +1575,7 @@ const MyTrip = (() => {
   }
   async function openAdmin(){
     if(!s.admin) return;
+    if(s.preview) await exitPreview();
     s.error = ''; s.notice = '';
     await loadAdmin();
     render();
@@ -1495,10 +1658,16 @@ const MyTrip = (() => {
   function adminTripHtml(t){
     const exp = adminExpedition(t);
     const counts = `${t.participants} participant${t.participants === 1 ? '' : 's'} · ${t.staff} staff`;
+    const photo = photoFor(exp, t);
     const head = `<div class="admin-trip-head">
         <div><div class="person-name">${esc(exp.name)}${t.joined ? ' <span class="chip ok">Joined</span>' : ''}</div>
-        <div class="person-sub">${esc(tripDates(t))} · ${esc(counts)}</div></div></div>`;
-    if(s.adminEdit === t.id) return `<div class="edit-card admin-trip open">${head}${tripFormHtml(t)}</div>`;
+        <div class="person-sub">${esc(tripDates(t))} · ${esc(counts)}</div>
+        <div class="person-sub">${t.gearList ? 'Own gear list' : estimateFor(t.expeditionId) ? 'Gear: site estimate' : 'No gear list yet'}${t.photo ? ' · Own photo' : ''}</div></div>
+        ${photo ? `<img class="admin-thumb" src="${esc(photo.file)}" alt="" loading="lazy">` : ''}</div>`;
+    if(s.adminEdit === t.id){
+      const panel = s.adminPanel === 'photo' ? photoFormHtml(t) : s.adminPanel === 'gear' ? gearFormHtml(t) : tripFormHtml(t);
+      return `<div class="edit-card admin-trip open">${head}${panel}</div>`;
+    }
     return `<div class="edit-card admin-trip">${head}
       <div class="admin-codes">
         <div><div class="code-label">Participant code</div><div class="code-value">${esc(t.code)}</div></div>
@@ -1507,7 +1676,10 @@ const MyTrip = (() => {
       <div class="button-row">
         ${t.joined ? `<button class="btn small" onclick="MyTrip.switchTrip('${esc(t.id)}')">Open</button>`
           : `<button class="btn small" onclick="MyTrip.adminJoin('${esc(t.id)}')">Join</button>`}
+        ${t.joined ? `<button class="btn secondary small" onclick="MyTrip.adminPreview('${esc(t.id)}')">View as participant</button>` : ''}
         <button class="btn secondary small" onclick="MyTrip.adminEdit('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Change codes or dates</button>
+        <button class="btn secondary small" onclick="MyTrip.adminPhoto('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Photo</button>
+        <button class="btn secondary small" onclick="MyTrip.adminGear('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Gear list</button>
         <button class="btn secondary small" onclick="MyTrip.copy('${esc(inviteLink(t.code))}', 'Invite link copied.')">Copy invite link</button>
       </div>
       ${t.joinedAs === 'admin' ? `<p class="fine-print">You're on this trip as WLV admin. <span class="text-link" onclick="MyTrip.adminLeave('${esc(t.id)}')">Leave it</span></p>`
@@ -1556,6 +1728,234 @@ const MyTrip = (() => {
         <button class="btn secondary small" type="button" onclick="MyTrip.adminCancel()">Cancel</button>
       </div></form>`;
   }
+  // ---------- A trip's photo (super admins) ----------
+  function photoFormHtml(t){
+    const exp = adminExpedition(t);
+    const photo = photoFor(exp, t);
+    const picked = s.photoPick;
+    const shown = picked ? picked.url : photo ? photo.file : '';
+    return `<form class="admin-form" onsubmit="event.preventDefault(); MyTrip.adminSavePhoto();" novalidate>
+      <div class="person-name">Photo</div>
+      ${shown ? `<img class="admin-photo-preview" src="${esc(shown)}" alt="${picked ? 'The photo you picked' : 'The photo shown now'}">` : ''}
+      <p class="fine-print">${picked ? `Picked: ${esc(picked.name)}. Save to use it.`
+        : t.photo ? "This trip's own photo."
+        : photo ? "Showing the site's photo for this expedition."
+        : 'No photo yet, so the trip page has a plain header.'} The photo is the background of the trip's page and its join screen.</p>
+      <label class="plan-label" for="admPhotoFile">${t.photo || photo ? 'Upload a different photo' : 'Upload a photo'}</label>
+      <input id="admPhotoFile" class="file-input" type="file" accept="image/jpeg,image/png,image/webp" onchange="MyTrip.pickPhoto(this)">
+      <label class="plan-label" for="admPhotoCredit">Credit <span class="optional">(optional)</span></label>
+      <input id="admPhotoCredit" class="search-box" maxlength="120" placeholder="Photo: Sam Okafor" value="${esc(s.photoCredit != null ? s.photoCredit : (t.photo && t.photo.credit) || '')}" oninput="MyTrip.photoCredit(this.value)">
+      <p class="fine-print">Wide landscape photos work best. Large photos are shrunk before uploading. Anyone with the photo's link can open it, so use one you have the right to share.</p>
+      ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
+      <div class="button-row">
+        <button class="btn small" type="submit"${s.busy || (!picked && !t.photo) ? ' disabled' : ''}>${s.busy ? 'Saving…' : 'Save photo'}</button>
+        ${t.photo ? `<button class="btn secondary small" type="button" onclick="MyTrip.adminClearPhoto()"${s.busy ? ' disabled' : ''}>${PHOTOS.some(p => String(t.expeditionId).includes(p.match)) ? 'Use the site’s photo' : 'Remove photo'}</button>` : ''}
+        <button class="btn secondary small" type="button" onclick="MyTrip.adminCancel()">Cancel</button>
+      </div></form>`;
+  }
+  function adminPhoto(id){
+    if(!s.adminTrips.some(t => t.id === id)) return;
+    s.error = ''; s.notice = '';
+    s.adminEdit = id; s.adminPanel = 'photo'; s.photoPick = null; s.photoCredit = null;
+    render();
+    const el = document.getElementById('admPhotoFile');
+    if(el) el.focus();
+  }
+  function pickPhoto(input){
+    const file = input.files && input.files[0];
+    if(s.photoPick) URL.revokeObjectURL(s.photoPick.url);
+    s.photoPick = null; s.error = '';
+    if(file && !/^image\/(jpeg|png|webp)$/.test(file.type)) s.error = 'Pick a JPG, PNG, or WebP photo.';
+    else if(file && file.size > 40 * 1024 * 1024) s.error = 'That file is too big. Pick one under 40 MB.';
+    else if(file) s.photoPick = { file, name:file.name, url:URL.createObjectURL(file) };
+    render();
+  }
+  function photoCredit(value){ s.photoCredit = value; }
+  // Big photos are shrunk to 2000 pixels on the long side and saved as JPEG, so pages load fast.
+  async function shrinkPhoto(file){
+    const url = URL.createObjectURL(file);
+    try{
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(plainError("Couldn't read that photo. Try a JPG or PNG."));
+        i.src = url;
+      });
+      const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';  // transparent PNGs get a white background, not black
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if(!blob) throw plainError("Couldn't read that photo. Try a JPG or PNG.");
+      if(blob.size > 5 * 1024 * 1024) throw plainError('That photo is still too big after shrinking. Try another one.');
+      return blob;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function adminSavePhoto(){
+    if(s.busy) return;
+    const t = s.adminTrips.find(x => x.id === s.adminEdit);
+    if(!t) return;
+    const credit = val('admPhotoCredit');
+    const old = t.photo && t.photo.path;
+    if(!s.photoPick && !old){ s.error = 'Pick a photo first.'; render(); return; }
+    s.error = ''; s.busy = true;
+    render();
+    try{
+      if(s.photoPick) await TripData.adminSetPhoto(t.id, await shrinkPhoto(s.photoPick.file), credit, old);
+      else await TripData.adminSetPhoto(t.id, null, credit, old);
+    } finally { s.busy = false; }
+    s.notice = s.photoPick ? `Photo saved for ${esc(adminExpedition(t).name)}.` : 'Credit saved.';
+    if(s.photoPick) URL.revokeObjectURL(s.photoPick.url);
+    s.adminEdit = null; s.adminPanel = null; s.photoPick = null; s.photoCredit = null;
+    await loadAdmin();
+    render();
+    window.scrollTo({ top:0 });
+  }
+  async function adminClearPhoto(){
+    const t = s.adminTrips.find(x => x.id === s.adminEdit);
+    if(!t || !t.photo || s.busy || !confirm(`Remove this trip's own photo? It's deleted, and the trip goes back to the site's photo, if there is one.`)) return;
+    s.error = ''; s.busy = true;
+    try{ await TripData.adminClearPhoto(t.id, t.photo.path); }
+    finally{ s.busy = false; }
+    s.notice = 'Photo removed.';
+    s.adminEdit = null; s.adminPanel = null; s.photoPick = null; s.photoCredit = null;
+    await loadAdmin();
+    render();
+    window.scrollTo({ top:0 });
+  }
+
+  // ---------- A trip's gear list (super admins) ----------
+  // Starts from the trip's own list, else the site's estimate for the expedition, else these.
+  // (A function: index.html's PERSONAL_GEAR doesn't exist yet when this file loads.)
+  const gearDefaults = () => ({ items:PERSONAL_GEAR.slice(), coldestTempF:40, tripLengthNights:5,
+    terrain:'backpacking', rainLikelihood:'regular', headlampUse:'backpacking' });
+  const GEAR_SELECTS = [['glTerrain', 'terrain', 'shoes', 'Terrain'], ['glRain', 'rainLikelihood', 'jacket', 'Rain'],
+    ['glHeadlamp', 'headlampUse', 'headlamp', 'Headlamp use']];
+  const wholeNumber = (v, lo, hi) => /^-?\d+$/.test(String(v).trim()) && +v >= lo && +v <= hi;
+  function gearFormHtml(t){
+    const d = s.gearDraft;
+    const est = estimateFor(t.expeditionId);
+    const options = (cat, value) => CATEGORIES[cat].sizing.options.map(o =>
+      `<option value="${esc(o.value)}"${o.value === value ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+    return `<form class="admin-form" onsubmit="event.preventDefault(); MyTrip.adminSaveGear();" oninput="MyTrip.readGearDraft()" onchange="MyTrip.readGearDraft()" novalidate>
+      <div class="person-name">Gear list</div>
+      <p class="fine-print">${t.gearList ? `This trip has its own list${t.gearList.at ? `, saved ${esc(stamp(t.gearList.at))}` : ''}.`
+        : est ? "Starting from the site's estimate for this expedition."
+        : 'This trip has no estimate, so this starts from typical values.'}
+        It's for this trip only: its participants see it in My gear and Trip info, and its staff check gear against it. The public expedition finder keeps showing the estimate.</p>
+      <fieldset class="gear-items"><legend class="plan-label">Gear the site checks</legend>
+        ${PERSONAL_GEAR.map(cat => `<label class="share-row"><input type="checkbox" name="glItem" value="${cat}"${d.items.includes(cat) ? ' checked' : ''}><span>${esc(gearLabel(cat))}</span></label>`).join('')}
+      </fieldset>
+      <div class="field-grid">
+        <div><label class="plan-label" for="glTemp">Coldest night (°F)</label>
+          <input id="glTemp" class="search-box" type="number" inputmode="numeric" min="-60" max="110" step="1" value="${esc(d.coldestTempF)}"></div>
+        <div><label class="plan-label" for="glNights">Nights</label>
+          <input id="glNights" class="search-box" type="number" inputmode="numeric" min="0" max="60" step="1" value="${esc(d.tripLengthNights)}"></div>
+      </div>
+      ${GEAR_SELECTS.map(([id, key, cat, label]) => `<label class="plan-label" for="${id}">${label}</label>
+        <select id="${id}" class="owned-select full">${options(cat, d[key])}</select>`).join('')}
+      <div class="gear-preview" id="glPreview" aria-live="polite">${gearPreviewHtml(d)}</div>
+      <label class="plan-label" for="glNote">Note for the crew <span class="optional">(optional)</span></label>
+      <textarea id="glNote" class="trip-textarea" maxlength="500" placeholder="Trekking poles strongly recommended.">${esc(d.note || '')}</textarea>
+      <label class="plan-label" for="glExtras">Also bring <span class="optional">(optional, one per line)</span></label>
+      <textarea id="glExtras" class="trip-textarea" rows="6" placeholder="Swimsuit&#10;Passport&#10;Water bottles, 2 liters">${esc((d.extras || []).join('\n'))}</textarea>
+      <p class="fine-print">The site lists these for participants but doesn't check them. Up to 40.</p>
+      ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
+      <div class="button-row">
+        <button class="btn small" type="submit"${s.busy ? ' disabled' : ''}>${s.busy ? 'Saving…' : 'Save gear list'}</button>
+        ${t.gearList ? `<button class="btn secondary small" type="button" onclick="MyTrip.adminClearGear()"${s.busy ? ' disabled' : ''}>${est ? 'Go back to the estimate' : 'Remove the list'}</button>` : ''}
+        <button class="btn secondary small" type="button" onclick="MyTrip.adminCancel()">Cancel</button>
+      </div></form>`;
+  }
+  // What participants will be asked for, as the admin edits.
+  function gearPreviewHtml(d){
+    if(!wholeNumber(d.coldestTempF, -60, 110) || !wholeNumber(d.tripLengthNights, 0, 60)) return `<p class="fine-print">Add the coldest night and the number of nights to see what this asks for.</p>`;
+    const needs = tripNeeds(Object.assign({}, d, { coldestTempF:+d.coldestTempF, tripLengthNights:+d.tripLengthNights }));
+    if(!needs.length) return `<p class="fine-print">Nothing is checked, so participants only see the note and the list below.</p>`;
+    return `<div class="plan-label">Participants will need</div><ul class="extras-list">${needs.map(n => `<li>${esc(shortNeed(n.cat, n.required))}</li>`).join('')}</ul>`;
+  }
+  function adminGear(id){
+    const t = s.adminTrips.find(x => x.id === id);
+    if(!t) return;
+    const start = t.gearList || estimateFor(t.expeditionId) || gearDefaults();
+    s.gearDraft = Object.assign(gearDefaults(), JSON.parse(JSON.stringify(start)));
+    s.gearDraft.items = (start.items || []).filter(c => PERSONAL_GEAR.includes(c));
+    s.error = ''; s.notice = '';
+    s.adminEdit = id; s.adminPanel = 'gear';
+    render();
+    const el = document.querySelector('input[name="glItem"]');
+    if(el) el.focus();
+  }
+  function readGearDraft(){
+    const d = s.gearDraft;
+    if(!d) return d;
+    const boxes = Array.from(document.querySelectorAll('input[name="glItem"]'));
+    if(boxes.length) d.items = boxes.filter(b => b.checked).map(b => b.value);
+    const read = (id, key) => { const el = document.getElementById(id); if(el) d[key] = el.value; };
+    read('glTemp', 'coldestTempF'); read('glNights', 'tripLengthNights');
+    GEAR_SELECTS.forEach(([id, key]) => read(id, key));
+    read('glNote', 'note');
+    const extras = document.getElementById('glExtras');
+    if(extras) d.extras = extras.value.split('\n').map(x => x.trim()).filter(Boolean);
+    const preview = document.getElementById('glPreview');
+    if(preview) preview.innerHTML = gearPreviewHtml(d);
+    return d;
+  }
+  async function adminSaveGear(){
+    if(s.busy) return;
+    const d = readGearDraft();
+    const id = s.adminEdit;
+    s.error = '';
+    if(!wholeNumber(d.coldestTempF, -60, 110)) s.error = 'Add the coldest night, in whole °F between -60 and 110.';
+    else if(!wholeNumber(d.tripLengthNights, 0, 60)) s.error = 'Add the number of nights, from 0 to 60.';
+    else if(d.extras.length > 40) s.error = 'Keep “Also bring” to 40 lines.';
+    else if(d.extras.some(x => x.length > 80)) s.error = 'Keep each “Also bring” line under 80 characters.';
+    else if(!d.items.length && !d.extras.length && !String(d.note || '').trim()) s.error = 'Check at least one kind of gear, or add a note or something to bring.';
+    if(s.error){ render(); return; }
+    const list = { items:d.items, coldestTempF:+d.coldestTempF, tripLengthNights:+d.tripLengthNights,
+      terrain:d.terrain, rainLikelihood:d.rainLikelihood, headlampUse:d.headlampUse, note:d.note || '', extras:d.extras };
+    s.busy = true;
+    render();
+    let saved;
+    try{ saved = await TripData.adminSetGearList(id, list); }
+    finally{ s.busy = false; }
+    gearListChanged(id, saved);
+    s.notice = 'Gear list saved. People on this trip see it now.';
+    s.adminEdit = null; s.adminPanel = null; s.gearDraft = null;
+    await loadAdmin();
+    render();
+    window.scrollTo({ top:0 });
+  }
+  async function adminClearGear(){
+    const id = s.adminEdit;
+    if(s.busy || !confirm("Delete this trip's own gear list? The trip goes back to the site's estimate, if there is one.")) return;
+    s.error = ''; s.busy = true;
+    try{ await TripData.adminSetGearList(id, null); }
+    finally{ s.busy = false; }
+    gearListChanged(id, null);
+    s.notice = 'Gear list removed.';
+    s.adminEdit = null; s.adminPanel = null; s.gearDraft = null;
+    await loadAdmin();
+    render();
+    window.scrollTo({ top:0 });
+  }
+  // If it's the trip you're on, use the new list right away.
+  function gearListChanged(tripId, list){
+    if(!s.trip || s.trip.id !== tripId) return;
+    if(list) s.trip.gearList = list; else delete s.trip.gearList;
+    applyGearList();
+  }
+
+  // Open a trip you've joined and pick a participant to view it as.
+  async function adminPreview(tripId){
+    await switchTrip(tripId);
+    if(s.step === 'in' && s.me) openPreview();
+  }
+
   // Keep what's typed in the form, so re-drawing it doesn't lose anything.
   function readDraft(ev){
     const d = s.adminDraft || (s.adminDraft = {});
@@ -1568,7 +1968,7 @@ const MyTrip = (() => {
   }
   function adminEdit(id){
     s.error = ''; s.notice = '';
-    s.adminEdit = id;
+    s.adminEdit = id; s.adminPanel = 'codes';
     if(id === 'new') s.adminDraft = { expeditionId:'', starts:'', ends:'', code:'', staffCode:'', name:'', location:'' };
     else {
       const t = s.adminTrips.find(x => x.id === id);
@@ -1582,7 +1982,9 @@ const MyTrip = (() => {
     if(first) first.focus();
   }
   function adminCancel(){
-    s.adminEdit = null; s.adminDraft = null; s.error = '';
+    if(s.photoPick) URL.revokeObjectURL(s.photoPick.url);
+    s.adminEdit = null; s.adminPanel = null; s.adminDraft = null; s.gearDraft = null;
+    s.photoPick = null; s.photoCredit = null; s.error = '';
     render();
   }
   function adminPickExpedition(){
@@ -1782,6 +2184,7 @@ const MyTrip = (() => {
     if(TripData.needsAuth){ try{ await TripData.signOut(); }catch(e){ console.error(e); } }
     writeSession(null);
     s = freshState();
+    applyGearList();  // back to the estimates
     if(TripData.needsAuth){ s.step = 'signin'; s.checked = true; }
     refreshLinks();
     buildTabs();
@@ -2051,7 +2454,7 @@ const MyTrip = (() => {
     if(!hasSession()) return;
     try{
       if(!s.checked) await resume();
-      if(!s.me || s.me.role !== 'participant') return;
+      if(!s.me || s.me.role !== 'participant' || s.preview) return;
       s.me.gear = snapshot();
       s.me.gearUpdatedAt = new Date().toISOString();
       await TripData.saveMember(s.trip.id, s.me);
@@ -2060,6 +2463,7 @@ const MyTrip = (() => {
   }
   // The expedition list finished loading.
   function dataReady(){
+    applyGearList();
     if(document.getElementById('screen-trip').classList.contains('active')) render();
   }
   // Links into the trip area from the public site.
@@ -2131,14 +2535,19 @@ const MyTrip = (() => {
     }
   };
 
+  // Anything that changes the trip is refused while viewing as a participant (ro).
   return { init, open, go, authMode, authSubmit, join:guard(join), createProfile:guard(createProfile), startOver, signOut,
-    demoAs:guard(demoAs), resetDemo, editProfile, cancelEdit, saveProfile:guard(saveProfile),
-    toggle, openMember, review:guard(review), msgTab, openThread, post:guard(post), demoBooking,
-    saveBooking:guard(saveBooking), clearBooking:guard(clearBooking), saveBookingLink:guard(saveBookingLink),
+    demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
+    toggle, openMember, review:ro(guard(review)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
+    saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
     copy, gearChanged, dataReady, refreshLinks, tabHtml, hasSession,
-    editInfo, cancelInfo, saveInfo:guard(saveInfo), editTravel, cancelTravel, saveTravel:guard(saveTravel), copyTravel,
-    removeTravel:guard(removeTravel), editMessage, saveMessage:guard(saveMessage), deleteMessage:guard(deleteMessage),
-    openManage, cancelManage, saveManage:guard(saveManage), manageRemove:guard(manageRemove),
+    editInfo:ro(editInfo), cancelInfo, saveInfo:ro(guard(saveInfo)), editTravel:ro(editTravel), cancelTravel,
+    saveTravel:ro(guard(saveTravel)), copyTravel,
+    removeTravel:ro(guard(removeTravel)), editMessage:ro(editMessage), saveMessage:ro(guard(saveMessage)), deleteMessage:ro(guard(deleteMessage)),
+    openManage:ro(openManage), cancelManage, saveManage:ro(guard(saveManage)), manageRemove:ro(guard(manageRemove)),
+    readOnly, openPreview, closePreviewPick, previewAs:guard(previewAs), exitPreview:guard(exitPreview), adminPreview:guard(adminPreview),
+    adminPhoto, pickPhoto, photoCredit, adminSavePhoto:guard(adminSavePhoto), adminClearPhoto:guard(adminClearPhoto),
+    adminGear, readGearDraft, adminSaveGear:guard(adminSaveGear), adminClearGear:guard(adminClearGear),
     openAdmin:guard(openAdmin), leaveAdmin:guard(leaveAdmin), joinWithCode, adminEdit, adminCancel,
     adminPickExpedition, adminNameChanged, adminNewCode, adminSave:guard(adminSave), readDraft,
     adminAdd, adminRemove, adminJoin:guard(adminJoin), adminJoinAll:guard(adminJoinAll), adminLeave:guard(adminLeave),
