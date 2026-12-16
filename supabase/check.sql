@@ -116,7 +116,9 @@ begin
   end;
   if (ok) is not true then raise exception 'Check failed: %', 'participants can''t turn sections on or off'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
-  if (public.set_trip_features('zz-check-a', '{"oneOnOne":true}') = '{}'::jsonb and not (public.my_trip('zz-check-a')->'trip' ? 'features')) is not true then raise exception 'Check failed: %', 'VFs can turn sections back on'; end if;
+  -- (Two statements: a read in the same statement as the change wouldn't see it yet.)
+  j := public.set_trip_features('zz-check-a', '{"oneOnOne":true}');
+  if (j = '{}'::jsonb and not (public.my_trip('zz-check-a')->'trip' ? 'features')) is not true then raise exception 'Check failed: %', 'VFs can turn sections back on'; end if;
 
   -- Messages.
   perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
