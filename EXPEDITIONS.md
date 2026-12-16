@@ -16,7 +16,7 @@ Only expeditions are listed. Intensives, courses, and one-day events are left ou
 ## What comes from Wharton, and what's an estimate
 
 - **From Wharton's pages:** trip names, locations, dates, focus, cost, who can apply, the link to each trip, and Wharton's chart of trip characteristics (such as cold weather, altitude, and heavy packs).
-- **Gear Wrangler's estimates:** the setting tags (mountains, ocean, and so on) and each trip's gear needs: coldest night, number of nights, terrain, rain, and headlamp use.
+- **Gear Wrangler's estimates:** the setting tags (mountains, ocean, and so on) and each trip's gear needs: which gear it needs, coldest night, number of nights, terrain, rain, and headlamp use. Base layers are needed when the coldest night is under 45°F, and rain pants when steady rain or more is expected. Their warmth and waterproofing follow the coldest night and the rain.
 
 Wharton's pages don't publish gear lists or temperatures. Its public gear-list page links to lists from about 2018 to 2020, and nearly all of those links are broken. Wharton sends each trip's required gear list to confirmed participants, so the site tells people that list is the final word.
 

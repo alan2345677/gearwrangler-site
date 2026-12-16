@@ -178,7 +178,7 @@ class Details(unittest.TestCase):
 
     def test_real_details_file_is_valid(self):
         details = json.loads(ue.DETAILS_FILE.read_text(encoding="utf-8"))
-        allowed_items = {"bag", "pad", "pack", "jacket", "shoes", "headlamp"}
+        allowed_items = {"bag", "pad", "pack", "jacket", "shoes", "headlamp", "baselayer", "rainpants"}
         for key, entry in details["expeditions"].items():
             self.assertTrue(entry["match"], key)
             self.assertLessEqual(set(entry["settings"]), set(ue.SETTING_WORDS), key)

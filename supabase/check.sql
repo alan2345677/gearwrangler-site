@@ -100,6 +100,24 @@ begin
   get diagnostics n = row_count;
   if (n = 0) is not true then raise exception 'Check failed: %', 'staff can''t check gear on another trip'; end if;
 
+  -- Turning sections off for a trip.
+  j := public.set_trip_features('zz-check-a', '{"oneOnOne":false,"travel":true,"sneaky":false}');
+  if (j = '{"oneOnOne":false}'::jsonb) is not true then raise exception 'Check failed: %', 'VFs can turn off 1-1s for their trip'; end if;
+  begin
+    perform public.set_trip_features('zz-check-b', '{"travel":false}'); ok := false;
+  exception when others then ok := sqlerrm like '%Venture Fellows and super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'VFs can''t change another trip''s sections'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
+  if (public.my_trip('zz-check-a')->'trip'->'features' = '{"oneOnOne":false}'::jsonb) is not true then raise exception 'Check failed: %', 'participants see which sections are off'; end if;
+  begin
+    perform public.set_trip_features('zz-check-a', '{}'); ok := false;
+  exception when others then ok := sqlerrm like '%Venture Fellows and super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'participants can''t turn sections on or off'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+  if (public.set_trip_features('zz-check-a', '{"oneOnOne":true}') = '{}'::jsonb and not (public.my_trip('zz-check-a')->'trip' ? 'features')) is not true then raise exception 'Check failed: %', 'VFs can turn sections back on'; end if;
+
   -- Messages.
   perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
   insert into public.messages (trip_id, author_id, author_name, author_role, text)
@@ -246,6 +264,8 @@ begin
 
   -- Trip photos and gear lists.
   perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
+  if (public.set_trip_features('zz-check-b', '{"travel":false}') = '{"travel":false}'::jsonb
+      and public.set_trip_features('zz-check-b', '{}') = '{}'::jsonb) is not true then raise exception 'Check failed: %', 'super admins can turn sections off on any trip'; end if;
   j := public.admin_set_gear_list('zz-check-a', '{"items":["pack","bag","bag","rope"],"coldestTempF":25,"tripLengthNights":4,
     "terrain":"backpacking","rainLikelihood":"regular","headlampUse":"camp","note":"  Bring poles. ",
     "extras":["  Swimsuit ","","Swimsuit","Passport"],"sneaky":"x"}');
@@ -430,6 +450,12 @@ begin
   insert into auth.users (id, email) values (u_g, 'zz-g@check.invalid');
   insert into public.members (trip_id, user_id, name, role) values ('zz-check-a', u_g, 'Gia Guide', 'guide') returning id into m_g;
   select id into m_adm_a from public.members where trip_id = 'zz-check-a' and user_id = u_adm;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_g)::text, true), set_config('role', 'authenticated', true);
+  begin
+    perform public.set_trip_features('zz-check-a', '{"travel":false}'); ok := false;
+  exception when others then ok := sqlerrm like '%Venture Fellows and super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'guides can''t turn sections on or off'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', u_p2)::text, true), set_config('role', 'authenticated', true);
   begin
     perform public.manage_remove_member(m_p1); ok := false;

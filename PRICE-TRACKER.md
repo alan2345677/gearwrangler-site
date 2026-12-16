@@ -25,7 +25,7 @@ The first time a product is checked, it only gets a tag if the store lists a reg
 ## What isn't tracked
 
 - **Amazon picks:** these link to a search, not one product, so there's no single price to read.
-- **Stores that refuse or don't answer:** as of November 2026, this includes REI, Marmot, Osprey, Mountain Hardwear, Helly Hansen, Snow Peak, Coleman, and Soto. That also covers products linked through REI, like the Exped Ultra 6.5R.
+- **Stores that refuse or don't answer:** as of November 2026, this includes REI, Marmot, Osprey, Mountain Hardwear, Helly Hansen, Snow Peak, Coleman, and Soto. That also covers products linked through REI, like the Exped Ultra 6.5R, and the base layers and rain pants added in December 2026, which link to an REI search for each product. Their prices are list prices as of December 2026: check them by hand, or swap in a store link the tracker can read.
 - **Pages with no readable price:** as of November 2026, this includes Gregory, Montbell, Patagonia, Merrell, Danner, Exped, Mammut, Ledlenser, Nitecore, Petzl, Sawyer, Katadyn, and Jetboil.
 - **Skipped on purpose:** see `SKIP` in `scripts/update_prices.py`.
 

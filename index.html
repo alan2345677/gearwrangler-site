@@ -983,6 +983,94 @@ const AMAZON_JACKETS = [
     blurb:'A real step up from an emergency poncho without a big spend.' }
 ];
 
+// Base layers: one top stands in for the set (most people wear matching bottoms).
+// warmth: 1-2 lightweight, 3 midweight, 4-5 heavyweight.
+const BASELAYERS = [
+  { id:'smartwool-classic-thermal-crew', name:'Smartwool Classic Thermal Merino Base Layer Crew', source:'brand',
+    price:115, weight_oz:9.5, warmth:4, material:'Merino', durability:3, comfort:5,
+    priceUrl:'https://www.rei.com/search?q=smartwool+classic+thermal+merino+base+layer+crew', priceAsOf:'Dec 2026',
+    blurb:'250 g/m² merino: warm on cold nights, and stays fresh for days without washing.' },
+  { id:'smartwool-classic-allseason-crew', name:'Smartwool Classic All-Season Merino Base Layer Crew', source:'brand',
+    price:90, weight_oz:6.3, warmth:2, material:'Merino', durability:3, comfort:5,
+    priceUrl:'https://www.rei.com/search?q=smartwool+classic+all-season+merino+base+layer+crew', priceAsOf:'Dec 2026',
+    blurb:'Light 150 g/m² merino for cool mornings and warmer trips.' },
+  { id:'icebreaker-200-oasis-crew', name:'Icebreaker 200 Oasis Merino Crew', source:'brand',
+    price:110, weight_oz:7.4, warmth:3, material:'Merino', durability:3, comfort:5,
+    priceUrl:'https://www.rei.com/search?q=icebreaker+200+oasis+merino+crew', priceAsOf:'Dec 2026',
+    blurb:'The classic midweight merino top: warm enough for most trips without overheating.' },
+  { id:'icebreaker-260-tech-crew', name:'Icebreaker 260 Tech Merino Crew', source:'brand',
+    price:140, weight_oz:9.4, warmth:4, material:'Merino', durability:4, comfort:4,
+    priceUrl:'https://www.rei.com/search?q=icebreaker+260+tech+merino+crew', priceAsOf:'Dec 2026',
+    blurb:'Heavier, tougher merino for trips that dip well below freezing.' },
+  { id:'patagonia-capilene-midweight-crew', name:'Patagonia Capilene Midweight Crew', source:'brand',
+    price:89, weight_oz:6.9, warmth:3, material:'Synthetic', durability:4, comfort:4,
+    priceUrl:'https://www.rei.com/search?q=patagonia+capilene+midweight+crew', priceAsOf:'Dec 2026',
+    blurb:'Quick-drying synthetic that holds up to years of washing.' },
+  { id:'patagonia-capilene-thermal-crew', name:'Patagonia Capilene Thermal Weight Crew', source:'brand',
+    price:129, weight_oz:8.1, warmth:4, material:'Synthetic', durability:4, comfort:4,
+    priceUrl:'https://www.rei.com/search?q=patagonia+capilene+thermal+weight+crew', priceAsOf:'Dec 2026',
+    blurb:'Grid fleece that traps heat but breathes when you’re working hard.' },
+  { id:'rei-lightweight-baselayer-crew', name:'REI Co-op Lightweight Base Layer Crew', source:'brand',
+    price:40, weight_oz:5.6, warmth:2, material:'Synthetic', durability:3, comfort:3,
+    priceUrl:'https://www.rei.com/search?q=rei+co-op+lightweight+base+layer+crew', priceAsOf:'Dec 2026',
+    blurb:'An inexpensive light layer for cool mornings.' },
+  { id:'rei-midweight-baselayer-crew', name:'REI Co-op Midweight Base Layer Crew', source:'brand',
+    price:55, weight_oz:7.8, warmth:3, material:'Synthetic', durability:3, comfort:3,
+    priceUrl:'https://www.rei.com/search?q=rei+co-op+midweight+base+layer+crew', priceAsOf:'Dec 2026',
+    blurb:'A solid midweight for the price; dries fast, but holds odor more than merino.' },
+  { id:'arcteryx-rho-heavyweight-zip', name:"Arc'teryx Rho Heavyweight Zip Neck", source:'brand',
+    price:160, weight_oz:11, warmth:5, material:'Synthetic', durability:4, comfort:4,
+    priceUrl:'https://www.rei.com/search?q=arcteryx+rho+heavyweight+zip+neck', priceAsOf:'Dec 2026',
+    blurb:'Very warm, with a zip neck to dump heat on the climb.' }
+];
+const AMAZON_BASELAYERS = [
+  { id:'minus33-midweight-crew', name:'Minus33 Merino Wool Midweight Crew', source:'amazon',
+    price:80, weight_oz:8.5, warmth:3, material:'Merino', durability:3, comfort:4,
+    priceUrl:'https://www.amazon.com/s?k=Minus33+Merino+Wool+Midweight+Crew', priceAsOf:'Dec 2026',
+    blurb:'Midweight merino at a lower price than the big brands.' },
+  { id:'thermajohn-thermal-set', name:'Thermajohn Thermal Underwear Set', source:'amazon',
+    price:30, weight_oz:14, warmth:3, material:'Synthetic', durability:2, comfort:3,
+    priceUrl:'https://www.amazon.com/s?k=Thermajohn+Thermal+Underwear+Set', priceAsOf:'Dec 2026',
+    blurb:'Top and bottoms for about $30. Warm, but bulky and slow to dry.' }
+];
+
+const RAINPANTS = [
+  { id:'outdoorresearch-helium-pants', name:'Outdoor Research Helium Rain Pants', source:'brand',
+    price:119, weight_oz:6.1, waterproofRating:10000, layers:2.5, durability:3, comfort:3, zips:'Ankle zips',
+    priceUrl:'https://www.rei.com/search?q=outdoor+research+helium+rain+pants', priceAsOf:'Dec 2026',
+    blurb:'Light enough to live in the bottom of your pack.' },
+  { id:'rei-rainier-fullzip-pants', name:'REI Co-op Rainier Full-Zip Rain Pants', source:'brand',
+    price:100, weight_oz:13, waterproofRating:10000, layers:2.5, durability:3, comfort:3, zips:'Full side zips',
+    priceUrl:'https://www.rei.com/search?q=rei+co-op+rainier+full-zip+rain+pants', priceAsOf:'Dec 2026',
+    blurb:'Full side zips go on over boots; a strong first pair.' },
+  { id:'patagonia-torrentshell-3l-pants', name:'Patagonia Torrentshell 3L Rain Pants', source:'brand',
+    price:149, weight_oz:11.6, waterproofRating:20000, layers:3, durability:4, comfort:3, zips:'Long side zips',
+    priceUrl:'https://www.rei.com/search?q=patagonia+torrentshell+3l+rain+pants', priceAsOf:'Dec 2026',
+    blurb:'Durable 3-layer pants that hold up to years of regular use.' },
+  { id:'marmot-precip-eco-fullzip-pants', name:'Marmot PreCip Eco Full-Zip Pants', source:'brand',
+    price:110, weight_oz:11.3, waterproofRating:10000, layers:2.5, durability:3, comfort:2, zips:'Full side zips',
+    priceUrl:'https://www.rei.com/search?q=marmot+precip+eco+full-zip+pants', priceAsOf:'Dec 2026',
+    blurb:'A long-running budget classic, easy to find.' },
+  { id:'zpacks-vertice-pants', name:'Zpacks Vertice Rain Pants', source:'brand',
+    price:199, weight_oz:4.4, waterproofRating:20000, layers:3, durability:3, comfort:3, zips:'Ankle zips',
+    priceUrl:'https://www.rei.com/search?q=zpacks+vertice+rain+pants', priceAsOf:'Dec 2026',
+    blurb:'Ultralight and properly waterproof, but the fabric is delicate.' },
+  { id:'montbell-versalite-pants', name:'Montbell Versalite Pants', source:'brand',
+    price:185, weight_oz:3.9, waterproofRating:20000, layers:3, durability:3, comfort:4, zips:'Ankle zips',
+    priceUrl:'https://www.rei.com/search?q=montbell+versalite+pants', priceAsOf:'Dec 2026',
+    blurb:'Barely-there weight with good breathability.' },
+  { id:'arcteryx-beta-pant', name:"Arc'teryx Beta Pant", source:'brand',
+    price:350, weight_oz:12, waterproofRating:28000, layers:3, durability:5, comfort:4, zips:'Long side zips',
+    priceUrl:'https://www.rei.com/search?q=arcteryx+beta+pant', priceAsOf:'Dec 2026',
+    blurb:'Top-tier GORE-TEX for long days of sustained rain.' }
+];
+const AMAZON_RAINPANTS = [
+  { id:'froggtoggs-ultralite2-pants', name:'Frogg Toggs Ultra-Lite2 Rain Pants', source:'amazon',
+    price:20, weight_oz:5.3, waterproofRating:5000, layers:2, durability:1, comfort:2, zips:'No zips',
+    priceUrl:'https://www.amazon.com/s?k=Frogg+Toggs+Ultra-Lite2+Rain+Pants', priceAsOf:'Dec 2026',
+    blurb:'Very cheap and surprisingly waterproof; tears easily, so treat it as backup.' }
+];
+
 const SHOES = [
   { id:'salomon-xultra5-mid', name:'Salomon X Ultra 5 Mid GTX', source:'brand',
     price:170, weight_oz:34, support:4, durability:4, comfort:4,
@@ -1209,6 +1297,9 @@ const PAD_MIN_R = {summer:1.0, '3season':3.5, shoulder:5.0, winter:6.5};
 // Smallest pack that works for each trip length. Bigger is fine for a trip; the
 // recommendation filter also has upper limits so it doesn't suggest oversized packs.
 const PACK_MIN_L = {weekend:30, multiday:50, extended:60};
+// Base layer warmth (1-5) by weight class.
+const BASELAYER_WEIGHT = {light:'lightweight', mid:'midweight', heavy:'heavyweight'};
+function warmthBucket(warmth){ return warmth >= 4 ? 'heavy' : warmth >= 3 ? 'mid' : 'light'; }
 // Expedition bags and pads get carried in a pack for days. Anything marked as car-camping gear,
 // or heavier than this, doesn't count toward a trip's needs.
 const BACKPACKING_MAX_OZ = {bag:64, pad:32};
@@ -1368,6 +1459,70 @@ const CATEGORIES = {
     brand:JACKETS, amazon:AMAZON_JACKETS
   },
 
+  rainpants: {
+    label:'Rain pants',
+    welcomeTitle:'Find your rain pants.',
+    sizing:{
+      question:'How will you use them?',
+      hint:'Finds pants tough enough for how you\u2019ll use them.',
+      options:[
+        {value:'casual', label:'Occasional rain', sub:'short hikes, brief showers'},
+        {value:'regular', label:'Regular wet-weather hiking', sub:'need real waterproofing'},
+        {value:'sustained', label:'Multi-day trips in sustained rain', sub:'need serious protection'}
+      ],
+      default:'regular',
+      filter:(p, val) => {
+        if(val === 'casual') return true;
+        if(val === 'regular') return p.waterproofRating >= 10000;
+        return p.waterproofRating >= 15000 && p.durability >= 3;
+      }
+    },
+    budget:{min:20, max:400, step:10, default:130},
+    attrs:{
+      primary:{label:'Waterproofing', hint:'Keeps rain out in a real downpour', field:'waterproofRating', invert:false},
+      weightLight:{label:'Lighter pack', hint:'Fewer ounces to carry', field:'weight_oz', invert:true},
+      durability:{label:'Toughness', hint:'Fabric holding up to rocks, brush, and sitting down', field:'durability', invert:false},
+      comfort:{label:'Breathability', hint:'Less clammy when you\u2019re working hard', field:'comfort', invert:false},
+      price:{label:'Lower price', hint:'Save money over other features', field:'price', invert:true}
+    },
+    contribLabel:{primary:'waterproofing', weightLight:'low weight', durability:'durability', comfort:'breathability', price:'price'},
+    meta:p => [`${p.weight_oz} oz`, `${p.waterproofRating.toLocaleString()}mm`, p.zips],
+    altSpecs:p => `${p.weight_oz} oz · ${p.waterproofRating.toLocaleString()}mm · ${p.zips}`,
+    brand:RAINPANTS, amazon:AMAZON_RAINPANTS
+  },
+
+  baselayer: {
+    label:'Base layers',
+    welcomeTitle:'Find your base layers.',
+    sizing:{
+      question:'How cold will it get?',
+      hint:'Finds a layer warm enough for your coldest days and nights.',
+      options:[
+        {value:'light', label:'Cool mornings', sub:'lightweight, about 40\u00b0F and up'},
+        {value:'mid', label:'Near freezing', sub:'midweight, about 20\u201340\u00b0F'},
+        {value:'heavy', label:'Well below freezing', sub:'heavyweight, under 20\u00b0F'}
+      ],
+      default:'mid',
+      filter:(p, val) => {
+        if(val === 'light') return true;
+        if(val === 'mid') return p.warmth >= 3;
+        return p.warmth >= 4;
+      }
+    },
+    budget:{min:20, max:180, step:10, default:100},
+    attrs:{
+      primary:{label:'Warmth', hint:'How much heat it holds', field:'warmth', invert:false},
+      weightLight:{label:'Lighter', hint:'Fewer ounces to carry', field:'weight_oz', invert:true},
+      durability:{label:'Toughness', hint:'Holds up to pack straps and washing', field:'durability', invert:false},
+      comfort:{label:'Comfort', hint:'Soft, breathable, and slow to smell', field:'comfort', invert:false},
+      price:{label:'Lower price', hint:'Save money over other features', field:'price', invert:true}
+    },
+    contribLabel:{primary:'warmth', weightLight:'low weight', durability:'durability', comfort:'comfort', price:'price'},
+    meta:p => [`${p.weight_oz} oz`, `Warmth ${p.warmth}/5`, p.material],
+    altSpecs:p => `${p.weight_oz} oz · Warmth ${p.warmth}/5 · ${p.material}`,
+    brand:BASELAYERS, amazon:AMAZON_BASELAYERS
+  },
+
   shoes: {
     label:'Footwear',
     welcomeTitle:'Find your hiking footwear.',
@@ -1493,7 +1648,7 @@ const CATEGORIES = {
   }
 };
 
-const CATEGORY_ORDER = ['pad','bag','tent','pack','jacket','shoes','headlamp','filter','stove'];
+const CATEGORY_ORDER = ['pad','bag','tent','pack','jacket','rainpants','baselayer','shoes','headlamp','filter','stove'];
 const STEP_IDS = ['sizing','budget','tripType','priorities'];
 
 const TRIP_TYPE_BOOST = { trial:'price', regular:null, longterm:'durability' };
@@ -1795,6 +1950,8 @@ const CATEGORY_ICONS = {
   tent: '<svg viewBox="0 0 48 48" fill="none"><path d="M8 36L24 10L40 36Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M24 10v26M20 36l4-8 4 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pack: '<svg viewBox="0 0 48 48" fill="none"><rect x="12" y="14" width="24" height="26" rx="8" stroke="currentColor" stroke-width="2"/><path d="M18 14v-2a6 6 0 0 1 12 0v2" stroke="currentColor" stroke-width="2"/><path d="M18 22h12M20 30h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
   jacket: '<svg viewBox="0 0 48 48" fill="none"><path d="M18 8l6 4 6-4 8 6-4 6-4-2v22H16V18l-4 2-4-6z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M24 12v28" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/></svg>',
+  rainpants: '<svg viewBox="0 0 48 48" fill="none"><path d="M15 8h18l3 32h-8l-4-22-4 22h-8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 13h18" stroke="currentColor" stroke-width="2"/></svg>',
+  baselayer: '<svg viewBox="0 0 48 48" fill="none"><path d="M19 8c1 3 3 4 5 4s4-1 5-4l9 5-3 8-4-2v21H17V19l-4 2-3-8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17 26h14M17 32h14" stroke="currentColor" stroke-width="2" stroke-dasharray="2 3"/></svg>',
   shoes: '<svg viewBox="0 0 48 48" fill="none"><path d="M10 34c0-8 2-14 8-18l4-4 6 4v10l10 4c4 1 6 2 6 4v2H10z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M18 16v10M24 20v8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
   headlamp: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="8" stroke="currentColor" stroke-width="2"/><path d="M8 24a16 16 0 0 1 32 0" stroke="currentColor" stroke-width="2"/><path d="M34 20l6-2M34 28l6 2M38 24h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   filter: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 6c8 10 12 16 12 22a12 12 0 0 1-24 0c0-6 4-12 12-22z" stroke="currentColor" stroke-width="2"/><path d="M15 26h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
@@ -1922,9 +2079,10 @@ function renderResults(){
 // =====================================================================
 
 let lastResults = [];
-let kitState = { pad:null, bag:null, tent:null, pack:null, jacket:null, shoes:null, headlamp:null, filter:null, stove:null };
+let kitState = { pad:null, bag:null, tent:null, pack:null, jacket:null, rainpants:null, baselayer:null, shoes:null, headlamp:null, filter:null, stove:null };
 // Gear each person brings. Wharton's trip fees generally cover group equipment.
-const PERSONAL_GEAR = ['bag','pad','pack','jacket','shoes','headlamp'];
+// New kinds of gear go at the end: My trip's gear fingerprint (gearSig in trip.js) relies on this order.
+const PERSONAL_GEAR = ['bag','pad','pack','jacket','shoes','headlamp','baselayer','rainpants'];
 const GROUP_GEAR = ['tent','filter','stove'];
 let gearEditing = null;     // category whose "add what you own" panel is open
 let planForSaved = null;    // which trips My gear is planning for
@@ -2091,6 +2249,7 @@ function shortfallText(cat, required, item){
   if(cat === 'bag' && item && item.tempRating != null) return `Needs ${need}; this one is rated to ${item.tempRating}°F.`;
   if(cat === 'pad' && item && item.rValue != null) return `Needs ${need}; this one is R-${item.rValue}.`;
   if(cat === 'pack' && item && item.capacityL != null) return `Needs ${need}; this one is ${item.capacityL} liters.`;
+  if(cat === 'baselayer' && item && item.warmth != null) return `Needs ${need}; this one is ${BASELAYER_WEIGHT[warmthBucket(item.warmth)]}.`;
   return `Needs ${need}.`;
 }
 
@@ -2313,6 +2472,7 @@ const TAG_FIELDS = {
   pad: [{key:'rValue', label:'R-value'}, {key:'weight_oz', label:'Weight (oz)'}],
   pack: [{key:'capacityL', label:'Capacity (liters)'}],
   jacket: [{key:'waterproofRating', label:'Waterproof rating (mm)'}],
+  rainpants: [{key:'waterproofRating', label:'Waterproof rating (mm)'}],
   headlamp: [{key:'lumens', label:'Brightness (lumens)'}]
 };
 function parseTagSpecs(text){
@@ -2345,7 +2505,8 @@ function parseTagSpecs(text){
 }
 // Words in product names that don't help tell one product from another.
 const TAG_GENERIC_WORDS = new Set(['sleeping','bag','pad','mat','the','and','with','for','men','mens','women','womens',
-  'jacket','rain','pack','backpack','boots','boot','shoe','shoes','headlamp','filter','stove','tent','insulated','air','ultralight']);
+  'jacket','rain','pack','backpack','boots','boot','shoe','shoes','headlamp','filter','stove','tent','insulated','air','ultralight',
+  'pants','pant','base','layer','crew','top','merino','wool']);
 function matchTagToProducts(cat, text){
   const words = new Set(text.toLowerCase().match(/[a-z0-9]+/g) || []);
   return allProducts(CATEGORIES[cat]).map(p => {
@@ -2393,7 +2554,7 @@ function addOwnedFromTag(cat){
     document.getElementById('tagError').textContent = `Add the ${/^R-/.test(name) ? name : name.toLowerCase()} first.`;
     return;
   }
-  if(cat === 'jacket') specs.durability = 3;
+  if(cat === 'jacket' || cat === 'rainpants') specs.durability = 3;
   const level = gearLevel(cat, specs);
   const summary = cat === 'bag' ? `rated ${specs.tempRating}°F` : cat === 'pad' ? `R-${specs.rValue}` :
     cat === 'pack' ? `${specs.capacityL} liters` : cat === 'headlamp' ? `${specs.lumens} lumens` : `${specs.waterproofRating} mm`;
@@ -2585,6 +2746,11 @@ function seasonBucketFromTemp(f){
   if(f >= 15) return 'shoulder';
   return 'winter';
 }
+function baselayerBucketFromTemp(f){
+  if(f >= 40) return 'light';
+  if(f >= 20) return 'mid';
+  return 'heavy';
+}
 function packBucketFromNights(n){
   if(n <= 2) return 'weekend';
   if(n <= 5) return 'multiday';
@@ -2595,7 +2761,8 @@ function sizingValueForCategory(catKey, conditions){
   switch(catKey){
     case 'pad': case 'bag': return seasonBucketFromTemp(conditions.coldestTempF);
     case 'pack': return packBucketFromNights(conditions.tripLengthNights);
-    case 'jacket': return conditions.rainLikelihood;
+    case 'jacket': case 'rainpants': return conditions.rainLikelihood;
+    case 'baselayer': return baselayerBucketFromTemp(conditions.coldestTempF);
     case 'shoes': return conditions.terrain;
     case 'headlamp': return conditions.headlampUse;
   }
@@ -2700,7 +2867,7 @@ const TRIP_TRAITS = {
 };
 const AVOIDABLE_TRAITS = ['coldWeather','altitude','heavyPack','longDays','irregularSleep','seaSickness'];
 const GEAR_LABEL = {
-  bag:'Sleeping bag', pad:'Sleeping pad', pack:'Backpack', jacket:'Rain jacket', shoes:'Hiking footwear',
+  bag:'Sleeping bag', pad:'Sleeping pad', pack:'Backpack', jacket:'Rain jacket', rainpants:'Rain pants', baselayer:'Base layers', shoes:'Hiking footwear',
   headlamp:'Headlamp', tent:'Tent', filter:'Water filter', stove:'Stove'
 };
 function gearLabel(cat){ return GEAR_LABEL[cat]; }
@@ -2762,6 +2929,7 @@ function needText(cat, required){
   if(cat === 'bag') return `Backpacking sleeping bag rated to ${BAG_COLDEST_NIGHT_F[required]}°F or colder`;
   if(cat === 'pad') return `Backpacking sleeping pad with an R-value of ${PAD_MIN_R[required]} or more`;
   if(cat === 'pack') return `Backpack of about ${PACK_MIN_L[required]} liters or more`;
+  if(cat === 'baselayer') return `Base layers (top and bottom), ${BASELAYER_WEIGHT[required]} or warmer`;
   const option = CATEGORIES[cat].sizing.options.find(o => o.value === required);
   return `${GEAR_LABEL[cat]} for ${option.label.toLowerCase()}`;
 }
@@ -2771,13 +2939,16 @@ function shortNeed(cat, required){
   if(cat === 'pad') return `Sleeping pad, R-${PAD_MIN_R[required]}+`;
   if(cat === 'pack') return `Backpack, ${PACK_MIN_L[required]}L+`;
   if(cat === 'jacket') return ({casual:'Rain jacket, light rain', regular:'Rain jacket, steady rain', sustained:'Rain jacket, heavy rain'})[required];
+  if(cat === 'rainpants') return ({casual:'Rain pants, light rain', regular:'Rain pants, steady rain', sustained:'Rain pants, heavy rain'})[required];
+  if(cat === 'baselayer') return `Base layers, ${BASELAYER_WEIGHT[required]}`;
   if(cat === 'shoes') return ({light:'Trail shoes', backpacking:'Backpacking boots', offtrail:'Off-trail boots'})[required];
   if(cat === 'headlamp') return ({camp:'Headlamp', backpacking:'Headlamp, 300+ lumens', technical:'Headlamp, 600+ lumens'})[required];
   return needText(cat, required);
 }
 function lowerFirst(text){ return text.charAt(0).toLowerCase() + text.slice(1); }
 // "a sleeping bag …", but just "hiking footwear …".
-function needPhrase(cat, text){ return (cat === 'shoes' ? '' : 'a ') + lowerFirst(text); }
+const PLURAL_GEAR = ['shoes','baselayer','rainpants'];
+function needPhrase(cat, text){ return (PLURAL_GEAR.includes(cat) ? '' : 'a ') + lowerFirst(text); }
 function conditionsText(conditions){
   return `coldest night about ${conditions.coldestTempF}°F · ${conditions.tripLengthNights} nights`;
 }
