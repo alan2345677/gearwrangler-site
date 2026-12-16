@@ -35,7 +35,7 @@ SOURCES = {
     "mba": SITE + "/mba-leadership-ventures/",
 }
 
-USER_AGENT = "GearWrangler-ExpeditionCheck/1.0 (+https://gearwrangler-site.vercel.app)"
+USER_AGENT = "GearWrangler-ExpeditionCheck/1.0 (+https://wlvhandbook.com)"
 REQUEST_DELAY_SECONDS = 1.0
 REQUEST_TIMEOUT_SECONDS = 25
 

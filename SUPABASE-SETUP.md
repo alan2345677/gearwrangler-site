@@ -31,8 +31,8 @@ Open **Authentication** in the sidebar.
    - Set the minimum password length to **8**.
    - Click Save.
 2. **URL Configuration:**
-   - **Site URL:** `https://gearwrangler-site.vercel.app`
-   - **Redirect URLs:** add `https://gearwrangler-site.vercel.app/**`, plus the preview link Claude gives you (it ends in `.vercel.app`), followed by `/**`.
+   - **Site URL:** `https://wlvhandbook.com`
+   - **Redirect URLs:** add `https://wlvhandbook.com/**` and `https://www.wlvhandbook.com/**`. Keep `https://gearwrangler-site.vercel.app/**`, since that address still works, plus any preview link Claude gives you (it ends in `.vercel.app`), followed by `/**`.
    - These are the pages a password-reset email is allowed to send people back to.
 
 The only email the site sends is "Forgot password?". Supabase's free sender handles a few per hour, which is plenty for that.
