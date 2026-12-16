@@ -244,6 +244,56 @@ begin
   select x into j from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'custom-zz-custom-trek-2030';
   if (j->'fallback'->>'name' = 'ZZ Custom Trek' and j->'fallback'->>'location' = 'Moab, Utah' and j->>'starts' = '2030-06-02') is not true then raise exception 'Check failed: %', 'admins can change a typed-in trip''s name, place, and dates'; end if;
 
+  -- Trip photos and gear lists.
+  perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
+  j := public.admin_set_gear_list('zz-check-a', '{"items":["pack","bag","bag","rope"],"coldestTempF":25,"tripLengthNights":4,
+    "terrain":"backpacking","rainLikelihood":"regular","headlampUse":"camp","note":"  Bring poles. ",
+    "extras":["  Swimsuit ","","Swimsuit","Passport"],"sneaky":"x"}');
+  if (j->'items' = '["bag","pack"]'::jsonb and j->'extras' = '["Swimsuit","Passport"]'::jsonb and j->>'note' = 'Bring poles.'
+      and (j->>'coldestTempF')::int = 25 and not j ? 'sneaky' and j ? 'at') is not true then raise exception 'Check failed: %', 'admins can set a trip''s gear list, and it gets tidied'; end if;
+  begin
+    perform public.admin_set_gear_list('zz-check-a', '{"items":["bag"],"coldestTempF":25,"tripLengthNights":4,"terrain":"moon","rainLikelihood":"regular","headlampUse":"camp"}'); ok := false;
+  exception when others then ok := sqlerrm like '%terrain%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'a gear list needs real conditions'; end if;
+  j := public.admin_set_trip_photo('zz-check-a', 'zz-check-a/cover-123.jpg', ' Photo: Me ');
+  if (j->>'path' = 'zz-check-a/cover-123.jpg' and j->>'credit' = 'Photo: Me') is not true then raise exception 'Check failed: %', 'admins can set a trip''s photo'; end if;
+  begin
+    perform public.admin_set_trip_photo('zz-check-a', 'zz-check-b/cover.jpg'); ok := false;
+  exception when others then ok := sqlerrm like '%couldn''t be saved%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'a trip''s photo must be in its own folder'; end if;
+  begin
+    perform public.admin_set_trip_photo('zz-check-a', 'zz-check-a/../x.jpg'); ok := false;
+  exception when others then ok := sqlerrm like '%couldn''t be saved%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'photo paths are checked'; end if;
+  select x into j from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a';
+  if (j->'gearList'->'items' = '["bag","pack"]'::jsonb and j->'photo'->>'path' = 'zz-check-a/cover-123.jpg') is not true then raise exception 'Check failed: %', 'admins see each trip''s photo and gear list'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p1)::text, true), set_config('role', 'authenticated', true);
+  j := public.my_trip('zz-check-a');
+  if (j->'trip'->'gearList'->'extras' = '["Swimsuit","Passport"]'::jsonb and j->'trip'->'photo'->>'path' = 'zz-check-a/cover-123.jpg') is not true then raise exception 'Check failed: %', 'people on the trip see its gear list and photo'; end if;
+  begin
+    perform public.admin_set_gear_list('zz-check-a', null); ok := false;
+  exception when others then ok := sqlerrm like '%super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'only admins can change a gear list'; end if;
+  begin
+    perform public.admin_set_trip_photo('zz-check-a', ''); ok := false;
+  exception when others then ok := sqlerrm like '%super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'only admins can change a photo'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_out)::text, true), set_config('role', 'authenticated', true);
+  j := public.find_trip_code('ZZ-CHECK-A-NEW1');
+  if (j->>'role' = 'participant' and not (j->'trip' ? 'gearList')) is not true then raise exception 'Check failed: %', 'a gear list isn''t shown before joining'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
+  if (public.admin_set_gear_list('zz-check-a', null) is null and public.admin_set_trip_photo('zz-check-a', null) is null) is not true then raise exception 'Check failed: %', 'admins can go back to the estimate and the site''s photo'; end if;
+  if ((select x->>'gearList' from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a') is null) is not true then raise exception 'Check failed: %', 'going back clears the gear list'; end if;
+  perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
+  if ((select public from storage.buckets where id = 'trip-photos')) is not true then raise exception 'Check failed: %', 'the trip-photos bucket exists and is public'; end if;
+  if ((select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'trip_photos_admin_%') = 4) is not true then raise exception 'Check failed: %', 'only admins can upload trip photos'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
+
   -- Adding and removing admins.
   begin
     perform public.admin_add_admin('nobody-here@check.invalid'); ok := false;

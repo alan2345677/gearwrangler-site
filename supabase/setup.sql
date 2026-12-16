@@ -33,6 +33,10 @@
 --     on the public expedition list, change codes, and add or remove other admins on the
 --     site. They see each trip's codes and head counts, not its people, gear, or messages.
 --     Nobody can make themselves an admin: the first one is added here, by hand.
+--   - Super admins can give a trip its own photo and its own gear list. Photos go in the
+--     public "trip-photos" storage bucket (anyone with the link can see a photo; only super
+--     admins can upload, replace, or delete one). A trip's gear list replaces the site's
+--     estimate for that trip, and only people on the trip see it.
 -- =====================================================================
 
 
@@ -107,6 +111,14 @@ alter table public.messages add column if not exists edited_at timestamptz;
 alter table public.members drop constraint if exists members_role_check;
 alter table public.members add constraint members_role_check
   check (role in ('participant', 'vf', 'guide', 'admin'));
+-- Added Dec 2026: each trip's own photo and gear list, set by super admins.
+--   photo      { path: 'trip-id/file.jpg' in the trip-photos bucket, credit }
+--   gear_list  the same shape as gearNeeds in expeditions.json, plus extras (things to
+--              bring that the site doesn't check) and when it was saved
+alter table public.trips add column if not exists photo jsonb
+  check (photo is null or pg_column_size(photo) < 1000);
+alter table public.trips add column if not exists gear_list jsonb
+  check (gear_list is null or pg_column_size(gear_list) < 8000);
 
 alter table public.trips         enable row level security;
 alter table public.members       enable row level security;
@@ -161,6 +173,8 @@ language sql stable set search_path = '' as $$
     'code', case when p_role in ('participant', 'staff') then t.code end,
     'staffCode', case when p_role = 'staff' then t.staff_code end,
     'info', case when p_role in ('participant', 'staff') then t.info end,
+    'gearList', case when p_role in ('participant', 'staff') then t.gear_list end,
+    'photo', t.photo,
     'fallback', jsonb_strip_nulls(jsonb_build_object('name', t.name, 'location', t.location, 'when', t.dates, 'endsBy', t.ends))
   ))
 $$;
@@ -378,6 +392,7 @@ begin
     select jsonb_agg(jsonb_build_object(
       'id', t.id, 'expeditionId', t.expedition_id, 'code', t.code, 'staffCode', t.staff_code,
       'starts', t.starts, 'ends', t.ends, 'createdAt', t.created_at,
+      'photo', t.photo, 'gearList', t.gear_list,
       'fallback', jsonb_strip_nulls(jsonb_build_object('name', t.name, 'location', t.location, 'when', t.dates, 'endsBy', t.ends)),
       'participants', (select count(*) from public.members m where m.trip_id = t.id and m.role = 'participant'),
       'staff', (select count(*) from public.members m where m.trip_id = t.id and m.role in ('vf', 'guide')),
@@ -530,6 +545,108 @@ begin
   delete from public.members where trip_id = p_trip and user_id = auth.uid() and role = 'admin';
   if not found then raise exception 'You''re not on that trip as an admin.'; end if;
 end $$;
+
+
+-- ---------- Trip photos and gear lists (super admins) ----------
+
+-- A gear list, checked and tidied: only the six kinds of gear the site checks, the conditions
+-- it checks them against, a note, and extras (up to 40 things to bring, written by hand).
+-- Raises a plain-language error if something is missing.
+create or replace function public.clean_gear_list(g jsonb) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare
+  items jsonb;
+  extras jsonb;
+  temp int;
+  nights int;
+begin
+  if g is null or jsonb_typeof(g) <> 'object' then raise exception 'That gear list couldn''t be read.'; end if;
+  select coalesce(jsonb_agg(k.c order by k.o), '[]'::jsonb) into items
+    from unnest(array['bag', 'pad', 'pack', 'jacket', 'shoes', 'headlamp']) with ordinality as k(c, o)
+    where jsonb_typeof(g->'items') = 'array' and g->'items' ? k.c;
+  if coalesce(g->>'coldestTempF', '') !~ '^-?[0-9]{1,3}$' then raise exception 'Add the coldest night, in °F.'; end if;
+  temp := (g->>'coldestTempF')::int;
+  if temp < -60 or temp > 110 then raise exception 'The coldest night should be between -60°F and 110°F.'; end if;
+  if coalesce(g->>'tripLengthNights', '') !~ '^[0-9]{1,2}$' then raise exception 'Add the number of nights (0 to 60).'; end if;
+  nights := (g->>'tripLengthNights')::int;
+  if nights > 60 then raise exception 'Add the number of nights (0 to 60).'; end if;
+  if coalesce(g->>'terrain', '') not in ('light', 'backpacking', 'offtrail') then raise exception 'Pick the terrain.'; end if;
+  if coalesce(g->>'rainLikelihood', '') not in ('casual', 'regular', 'sustained') then raise exception 'Pick how much rain to expect.'; end if;
+  if coalesce(g->>'headlampUse', '') not in ('camp', 'backpacking', 'technical') then raise exception 'Pick how the headlamp gets used.'; end if;
+  select coalesce(jsonb_agg(x.e order by x.n), '[]'::jsonb) into extras
+    from (select left(trim(a.e), 80) as e, min(a.n) as n
+          from jsonb_array_elements_text(case when jsonb_typeof(g->'extras') = 'array' then g->'extras' else '[]'::jsonb end)
+               with ordinality as a(e, n)
+          where trim(a.e) <> ''
+          group by left(trim(a.e), 80)) x;
+  if jsonb_array_length(extras) > 40 then raise exception 'Keep it to 40 extra items.'; end if;
+  return jsonb_strip_nulls(jsonb_build_object(
+    'items', items, 'coldestTempF', temp, 'tripLengthNights', nights,
+    'terrain', g->>'terrain', 'rainLikelihood', g->>'rainLikelihood', 'headlampUse', g->>'headlampUse',
+    'note', nullif(left(trim(coalesce(g->>'note', '')), 500), ''),
+    'extras', case when jsonb_array_length(extras) > 0 then extras end));
+end $$;
+
+-- Give a trip its own gear list, or pass null to go back to the site's estimate.
+-- Returns what was saved.
+create or replace function public.admin_set_gear_list(p_trip text, p_list jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare clean jsonb;
+begin
+  perform public.admin_only();
+  if not exists (select 1 from public.trips where id = p_trip) then raise exception 'That trip no longer exists.'; end if;
+  if p_list is null or jsonb_typeof(p_list) = 'null' then
+    update public.trips set gear_list = null where id = p_trip;
+    return null;
+  end if;
+  clean := public.clean_gear_list(p_list) || jsonb_build_object('at', now());
+  update public.trips set gear_list = clean where id = p_trip;
+  return clean;
+end $$;
+
+-- Set a trip's photo, after the website uploads it to trip-photos/<trip id>/<file>.
+-- An empty path goes back to the site's own photo. Returns what was saved.
+create or replace function public.admin_set_trip_photo(p_trip text, p_path text, p_credit text default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  path text := trim(coalesce(p_path, ''));
+  clean jsonb;
+begin
+  perform public.admin_only();
+  if not exists (select 1 from public.trips where id = p_trip) then raise exception 'That trip no longer exists.'; end if;
+  if path = '' then
+    update public.trips set photo = null where id = p_trip;
+    return null;
+  end if;
+  if split_part(path, '/', 1) <> p_trip or path !~ '^[^/]+/[A-Za-z0-9_-]{1,80}\.(jpg|jpeg|png|webp)$' then
+    raise exception 'That photo couldn''t be saved. Try uploading it again.';
+  end if;
+  clean := jsonb_strip_nulls(jsonb_build_object('path', path,
+    'credit', nullif(left(trim(coalesce(p_credit, '')), 120), '')));
+  update public.trips set photo = clean where id = p_trip;
+  return clean;
+end $$;
+
+-- The photo bucket. Public, so photos load without signing in (anyone with a photo's link can
+-- see it). Only super admins can upload, replace, or delete, and only images up to 5 MB.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('trip-photos', 'trip-photos', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists trip_photos_admin_select on storage.objects;
+create policy trip_photos_admin_select on storage.objects for select to authenticated
+  using (bucket_id = 'trip-photos' and public.is_admin());
+drop policy if exists trip_photos_admin_insert on storage.objects;
+create policy trip_photos_admin_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'trip-photos' and public.is_admin());
+drop policy if exists trip_photos_admin_update on storage.objects;
+create policy trip_photos_admin_update on storage.objects for update to authenticated
+  using (bucket_id = 'trip-photos' and public.is_admin())
+  with check (bucket_id = 'trip-photos' and public.is_admin());
+drop policy if exists trip_photos_admin_delete on storage.objects;
+create policy trip_photos_admin_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'trip-photos' and public.is_admin());
 
 
 -- ---------- Managing people on a trip ----------
@@ -745,7 +862,8 @@ revoke execute on function
   public.is_admin(), public.admin_only(), public.check_new_codes(text, text, text), public.admin_trips(),
   public.admin_add_trip(text, text, text, date, date, text, text, text),
   public.admin_update_trip(text, text, text, date, date, text, text, text),
-  public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid)
+  public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
+  public.clean_gear_list(jsonb), public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text)
   from public, anon, authenticated;
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
@@ -756,7 +874,8 @@ grant execute on function
   public.is_admin(), public.admin_trips(),
   public.admin_add_trip(text, text, text, date, date, text, text, text),
   public.admin_update_trip(text, text, text, date, date, text, text, text),
-  public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid)
+  public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
+  public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text)
   to authenticated;
 
 select 'Setup done. Next: run check.sql.' as result;

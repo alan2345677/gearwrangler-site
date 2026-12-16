@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 128 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 142 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -70,6 +70,22 @@ Open **Project Settings → API Keys** (or **Data API**) and copy:
 
 That key is meant to be public, since the database rules decide who sees what. **Never share** the `service_role` or `secret` key.
 
+## Updating the database (December 2026: photos, gear lists, View as participant)
+
+The site now uses new database parts. Until you do this, **Photo** and **Gear list** in Manage trips show "The database needs updating".
+
+1. **SQL Editor → New query:** paste all of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. You should see **Setup done**. It's safe to re-run, and your trips, people, and messages stay as they are.
+2. **New query:** paste all of [`supabase/check.sql`](supabase/check.sql) and click **Run**. You should see **All checks passed**.
+3. Optional: open **Storage** in the sidebar. There's now a bucket called `trip-photos`.
+
+## Photos, gear lists, and seeing what participants see
+
+All three are for super admins, from **Manage trips**:
+
+- **Photo:** upload a photo for a trip. It becomes the background of the trip's page and its join screen, in place of the site's photo for that expedition. Big photos are shrunk before upload. Photos are stored in the public `trip-photos` bucket: anyone with a photo's link can open it, but only super admins can upload, replace, or delete one. Add a credit if the photo isn't yours. **Use the site's photo** (or **Remove photo**) deletes the upload.
+- **Gear list:** choose which gear the site checks for this trip (sleeping bag, pad, backpack, rain jacket, footwear, headlamp), the conditions it checks against (coldest night, nights, terrain, rain, headlamp use), a note, and an **Also bring** list of anything else, one per line. It starts from the site's estimate. It applies to that trip only: its participants see it in My gear and Trip info, and its staff check gear against it. The public expedition finder still shows the estimate. **Go back to the estimate** deletes the trip's own list.
+- **View as participant:** on a trip you've joined, click **View as participant** (in Manage trips or at the top of the trip). Pick a participant, or "Someone who just joined", and you'll see the trip exactly as they do: their gear, staff check, 1-1, private messages, and only the flights shared with them. It's read-only: nothing you click changes anything, and they aren't told. Click **Exit preview** to go back.
+
 ## Day to day
 
 - **New trip:** Manage trips → Add a trip.
@@ -77,7 +93,7 @@ That key is meant to be public, since the database rules decide who sees what. *
 - **New admin:** Manage trips → Add an admin. **Remove one:** the Remove button next to them. Nobody can remove themselves, so there's always at least one admin.
 - **Who's on a trip:** Table Editor → `members`.
 - **Remove someone from a trip:** delete their row in `members`. They can rejoin only with the code.
-- **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone.
+- **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone. If it had its own photo, also delete its folder in **Storage → trip-photos**.
 - **Someone forgot their password:** they click "Forgot password?" on the sign-in screen.
 
 ## What the rules guarantee
@@ -97,3 +113,4 @@ These rules are enforced by the database, so nobody can get around them from the
 - Removing someone as an admin also takes them off every trip they joined as WLV admin.
 - Managing people (Crew tab → **Manage**): super admins on a trip can rename anyone, change their role, remove them, and delete any message. A trip's Venture Fellows can do the same, but only to participants and guides. Nobody can do this to themselves or make someone an admin. Removed people can rejoin with the code, starting fresh.
 - New codes need at least 8 characters, including a number, and can't match any other trip's code.
+- Only super admins can change a trip's photo or gear list. Only people on a trip see its gear list. Photos are public to anyone with their link.
