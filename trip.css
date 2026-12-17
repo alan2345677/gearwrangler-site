@@ -155,6 +155,30 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .chip.wait{ background:var(--paper-dim); color:var(--ink-soft); }
 
 /* Gear */
+.anon-toggle{ margin-top:10px; }
+.anon-help{ margin-top:2px; }
+.board-emails{ margin:4px 0 10px; }
+.avatar.anon{ background:#E6E3DC; color:var(--ink-soft); }
+.chip.anon-who{ background:#F3E6F7; color:#5B2A6E; }
+.stat-tile.static{ cursor:default; }
+.dash-rentals{ margin:12px 0 4px; font-size:14px; }
+.dash-trip{ border:1.5px solid var(--line); border-radius:12px; background:var(--white); padding:14px 16px; margin:10px 0; }
+.dash-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px; }
+.dash-bar{ display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--line); gap:2px; }
+.dash-bar .seg, .dash-legend .dot{ background:#C9C5BB; }
+.dash-bar .ok, .dash-legend .ok{ background:#4F7A43; }
+.dash-bar .changed, .dash-legend .changed{ background:#D9A441; }
+.dash-bar .wait, .dash-legend .wait{ background:#8FA3B8; }
+.dash-bar .warn, .dash-legend .warn{ background:#B5532F; }
+.dash-legend{ display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12.5px; color:var(--ink-soft); margin:6px 0 4px; }
+.dash-legend .dot{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:0; }
+.dash-facts{ margin:8px 0 4px; }
+.dash-fact{ display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.dash-fact:last-child{ border-bottom:none; }
+.dash-fact span{ color:var(--ink-soft); }
+.dash-fact strong{ text-align:right; font-weight:600; }
+.dash-behind{ font-size:13.5px; margin:8px 0 10px; }
+.dash-behind .fine{ color:var(--ink-soft); }
 .crew-note{ border-left:5px solid #A3422B; background:#FBF1EC; border-radius:0 12px 12px 0; padding:14px 16px; margin:14px 0 18px; }
 .crew-note-label{ font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#A3422B; margin-bottom:6px; }
 .crew-note p{ margin:0; font-size:16px; font-weight:600; line-height:1.5; color:var(--ink, #1D1D1B); white-space:pre-line; }

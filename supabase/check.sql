@@ -19,7 +19,7 @@ declare
   u_adm uuid := gen_random_uuid();
   u_g   uuid := gen_random_uuid();
   m_vf uuid; m_p1 uuid; m_p2 uuid; m_b uuid; m_adm uuid; m_g uuid; m_adm_a uuid; m_p2_new uuid;
-  j jsonb; n int; ok boolean; i int; msg_id uuid;
+  j jsonb; n int; ok boolean; i int; msg_id uuid; anon_id uuid;
 begin
   -- Setup, as the dashboard would.
   insert into auth.users (id, email) values
@@ -237,6 +237,68 @@ begin
   select count(*) into n from public.messages where thread = m_p1;
   if (n = 1) is not true then raise exception 'Check failed: %', 'deleting yours leaves staff replies in place'; end if;
 
+  -- Anonymous board posts: participants only, and only super admins see who wrote them.
+  anon_id := public.post_anonymously('zz-check-a', 'Is it ok to be nervous?');
+  if ((select author_name = 'Anonymous' and author_id is null and anonymous and thread is null
+       from public.messages where id = anon_id)) is not true then raise exception 'Check failed: %', 'anonymous posts don''t show who wrote them'; end if;
+  if ((public.board_extras('zz-check-a')->'mine') ? anon_id::text) is not true then raise exception 'Check failed: %', 'you can tell which anonymous posts are yours'; end if;
+  if (jsonb_typeof(public.board_extras('zz-check-a')->'authors') = 'null') is not true then raise exception 'Check failed: %', 'participants don''t see who wrote anonymous posts'; end if;
+  begin
+    select count(*) into n from public.message_authors; ok := false;
+  exception when insufficient_privilege then ok := true;
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'nobody reads the anonymous authors list directly'; end if;
+  update public.messages set text = 'Is it OK to be nervous?' where id = anon_id;
+  get diagnostics n = row_count;
+  if (n = 1) is not true then raise exception 'Check failed: %', 'you can edit your own anonymous post'; end if;
+  insert into public.messages (trip_id, author_id, author_name, author_role, text, anonymous)
+    values ('zz-check-a', m_p1, '', '', 'Sneaky', true);
+  if ((select author_name = 'Maya Rao' and not anonymous from public.messages where trip_id = 'zz-check-a' and text = 'Sneaky')) is not true then raise exception 'Check failed: %', 'a post is anonymous only through post_anonymously'; end if;
+  delete from public.messages where trip_id = 'zz-check-a' and text = 'Sneaky';
+  begin
+    perform public.post_anonymously('zz-check-b', 'Wrong trip'); ok := false;
+  exception when others then ok := sqlerrm like '%Join this trip%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'you can''t post anonymously on another trip'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p2)::text, true), set_config('role', 'authenticated', true);
+  if (jsonb_array_length(public.board_extras('zz-check-a')->'mine') = 0) is not true then raise exception 'Check failed: %', 'others don''t see the anonymous post as theirs'; end if;
+  update public.messages set text = 'Edited by someone else' where id = anon_id;
+  get diagnostics n = row_count;
+  if (n = 0) is not true then raise exception 'Check failed: %', 'others can''t edit an anonymous post'; end if;
+  perform public.set_board_emails('zz-check-a', false);
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+  if (jsonb_typeof(public.board_extras('zz-check-a')->'authors') = 'null') is not true then raise exception 'Check failed: %', 'VFs don''t see who wrote anonymous posts'; end if;
+  begin
+    perform public.post_anonymously('zz-check-a', 'Staff in disguise'); ok := false;
+  exception when others then ok := sqlerrm like '%Only participants%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'staff can''t post anonymously'; end if;
+  begin
+    perform public.board_email_batch(anon_id); ok := false;
+  exception when insufficient_privilege then ok := true;
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'the website can''t ask for the email list'; end if;
+
+  -- Board emails: once per post, to everyone on the trip who wants them, except the author.
+  perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
+  j := public.board_email_batch(anon_id);
+  if (j->>'author' = 'Anonymous' and j->'to' ? 'zz-vf@check.invalid' and not j->'to' ? 'zz-p1@check.invalid'
+      and not j->'to' ? 'zz-p2@check.invalid' and not j->'to' ? 'zz-b@check.invalid') is not true then raise exception 'Check failed: %', 'board emails go to the trip, minus the author and anyone who turned them off'; end if;
+  if (public.board_email_batch(anon_id) is null) is not true then raise exception 'Check failed: %', 'each post is emailed once'; end if;
+  if (public.board_email_batch((select id from public.messages where trip_id = 'zz-check-a' and thread = m_p1 limit 1)) is null) is not true then raise exception 'Check failed: %', 'private messages aren''t emailed'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_p2)::text, true), set_config('role', 'authenticated', true);
+  perform public.set_board_emails('zz-check-a', true);
+  if ((select board_emails from public.trip_members('zz-check-a') where id = m_p2)) is not true then raise exception 'Check failed: %', 'you can turn board emails back on'; end if;
+
+  -- Program dashboard: staff see the trips they're on; participants and strangers see none.
+  if (jsonb_array_length(public.program_dashboard()) = 0) is not true then raise exception 'Check failed: %', 'participants don''t get the program dashboard'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+  j := public.program_dashboard();
+  if (jsonb_array_length(j) = 1 and j->0->'trip'->>'id' = 'zz-check-a' and not (j->0->'trip' ? 'code')
+      and jsonb_array_length(j->0->'members') >= 3) is not true then raise exception 'Check failed: %', 'VFs see their own trip on the dashboard, without its codes'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_out)::text, true), set_config('role', 'authenticated', true);
+  if (jsonb_array_length(public.program_dashboard()) = 0) is not true then raise exception 'Check failed: %', 'strangers get no dashboard'; end if;
+
   -- Super admins.
   perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
   insert into public.admins (user_id) values (u_adm);
@@ -266,6 +328,8 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
   if (public.is_admin()) is not true then raise exception 'Check failed: %', 'an admin is an admin'; end if;
+  if ((select count(*) from jsonb_array_elements(public.program_dashboard()) x where x->'trip'->>'id' in ('zz-check-a', 'zz-check-b')) = 2) is not true then raise exception 'Check failed: %', 'super admins see every trip on the dashboard'; end if;
+  if (jsonb_typeof(public.board_extras('zz-check-a')->'authors') is null) is not true then raise exception 'Check failed: %', 'admins who haven''t joined don''t see the board'; end if;
   select x into j from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a';
   if (j->>'code' = 'ZZ-CHECK-A' and j->>'staffCode' = 'ZZ-CHECK-A-STAFF') is not true then raise exception 'Check failed: %', 'admins see every trip''s codes'; end if;
   if ((j->>'participants')::int = 2 and (j->>'staff')::int = 1) is not true then raise exception 'Check failed: %', 'admins see head counts'; end if;
@@ -569,6 +633,7 @@ begin
   if (not exists (select 1 from public.trip_members('zz-check-a') where id = m_g)) is not true then raise exception 'Check failed: %', 'VFs can remove a guide'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
   insert into public.messages (trip_id, author_id, author_name, author_role, text) values ('zz-check-a', m_adm_a, '', '', 'Admin note');
+  if (public.board_extras('zz-check-a')->'authors'->>anon_id::text = 'Maya Rao') is not true then raise exception 'Check failed: %', 'super admins on the trip see who wrote an anonymous post'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
   delete from public.messages where trip_id = 'zz-check-a' and text = 'Admin note';
   get diagnostics n = row_count;

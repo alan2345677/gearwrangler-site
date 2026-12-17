@@ -219,7 +219,10 @@ const DemoTripData = (() => {
     },
     async listMessages(tripId){ return clone(list('messages', tripId)); },
     async postMessage(tripId, message){
-      list('messages', tripId).push(clone(message));
+      const m = clone(message);
+      // Anonymous: the demo keeps the author in anonOf, so they can still edit it.
+      if(m.anonymous) Object.assign(m, { anonOf:m.authorId, authorId:null, authorName:'Anonymous', authorRole:'participant', thread:null });
+      list('messages', tripId).push(m);
       save();
     },
     async editMessage(tripId, id, text){
@@ -283,9 +286,9 @@ const LiveTripData = (() => {
   const memberOf = r => ({ id:r.id, name:r.name, about:r.about || '', role:r.role, bookingUrl:r.booking_url || '',
     gear:r.gear || {}, gearUpdatedAt:r.gear_updated_at || null, review:r.review || null,
     oneOnOne:r.one_on_one || null, joinedAt:r.joined_at, travel:r.travel || null, travelShared:!!r.travel_shared,
-    gearPhotos:r.gear_photos || null });
+    gearPhotos:r.gear_photos || null, boardEmails:r.board_emails !== false });
   const messageOf = r => ({ id:r.id, at:r.at, authorId:r.author_id, authorName:r.author_name,
-    authorRole:r.author_role, text:r.text, thread:r.thread, editedAt:r.edited_at || null });
+    authorRole:r.author_role, text:r.text, thread:r.thread, editedAt:r.edited_at || null, anonymous:!!r.anonymous });
 
   return {
     isDemo:false, needsAuth:true,
@@ -326,6 +329,12 @@ const LiveTripData = (() => {
       return (await run(sb().rpc('trip_members', { p_trip:tripId }))).map(memberOf);
     },
     async myTrips(){ return (await run(sb().rpc('my_trips'))) || []; },
+    // Your own emails about new trip board posts (set_board_emails in setup.sql).
+    async setBoardEmails(tripId, on){ await run(sb().rpc('set_board_emails', { p_trip:tripId, p_on:on })); },
+    // Trips you're staff on, or every trip for super admins (program_dashboard in setup.sql).
+    async programDashboard(){
+      return ((await run(sb().rpc('program_dashboard'))) || []).map(x => Object.assign({}, x, { members:(x.members || []).map(memberOf) }));
+    },
     // Super admins on the trip, or its VFs for participants and guides (can_manage in setup.sql).
     async manageRemove(tripId, memberId){ await run(sb().rpc('manage_remove_member', { p_member:memberId })); },
     async manageUpdate(tripId, memberId, c){
@@ -387,11 +396,17 @@ const LiveTripData = (() => {
     async setTripInfo(tripId, info){
       return run(sb().rpc('set_trip_info', { p_trip:tripId, p_info:info }));
     },
+    // Anonymous posts: which are yours, and (super admins only) who wrote them (board_extras in setup.sql).
     async listMessages(tripId){
-      return (await run(sb().from('messages').select('*').eq('trip_id', tripId).order('at'))).map(messageOf);
+      const [rows, extra] = await Promise.all([
+        run(sb().from('messages').select('*').eq('trip_id', tripId).order('at')),
+        sb().rpc('board_extras', { p_trip:tripId }).then(r => r.error ? null : r.data, () => null)]);
+      const mine = new Set((extra && extra.mine) || []), authors = (extra && extra.authors) || {};
+      return rows.map(r => Object.assign(messageOf(r), r.anonymous ? { mine:mine.has(r.id), realName:authors[r.id] || '' } : {}));
     },
-    // Name, role, and time are filled in by the database.
+    // Name, role, and time are filled in by the database. Anonymous posts go through post_anonymously.
     async postMessage(tripId, m){
+      if(m.anonymous){ await run(sb().rpc('post_anonymously', { p_trip:tripId, p_text:m.text })); return; }
       await run(sb().from('messages').insert({ trip_id:tripId, author_id:m.authorId, author_name:'', author_role:'',
         thread:m.thread || null, text:m.text }));
     },
@@ -1121,12 +1136,14 @@ const MyTrip = (() => {
   function render(){
     const el = document.getElementById('tripContent');
     if(!el) return;
+    if(s.step === 'in' && s.view === 'messages' && s.msgTab === 'board') markBoardSeen();
     if(s.step === 'signin') el.innerHTML = authHtml();
     else if(s.step === 'loading' || s.step === 'error') el.innerHTML = statusHtml();
     else if(s.step === 'code') el.innerHTML = codeHtml();
     else if(s.step === 'profile') el.innerHTML = profileHtml();
     else if(s.step === 'admin') el.innerHTML = adminHtml();
     else if(s.step === 'trips') el.innerHTML = tripsHtml();
+    else if(s.step === 'dash') el.innerHTML = dashHtml();
     else el.innerHTML = shellHtml();
     showPhotoLinks();
   }
@@ -1283,7 +1300,7 @@ const MyTrip = (() => {
     }
     const needsLook = staff ? participants().filter(m => reviewState(m).key !== 'ok' && Object.keys(m.gear || {}).length).length : 0;
     const waiting = staff ? participants().filter(m => awaitingReply(m.id)).length : 0;
-    const badge = { gear:needsLook, messages:waiting };
+    const badge = { gear:needsLook, messages:waiting + unreadBoard() };
     const crowded = !s.preview && (s.admin || s.myTrips.length > 1);  // phones: room for the buttons
     const navButtons = s.preview
       ? `<button class="trip-signout" onclick="MyTrip.exitPreview()">Exit preview</button>`
@@ -1413,7 +1430,7 @@ const MyTrip = (() => {
       ${task(review.key === 'ok', 'Gear check by staff', reviewSub, 'gear')}
       ${sectionOn('oneOnOne') ? task(!!one, 'Book your 1-1', one ? `With ${esc(one.withName)}, ${esc(stamp(one.when))}.` : 'Pick a time with a Venture Fellow.', 'oneonone') : ''}
       ${sectionOn('travel') ? flightTask(me) : ''}
-      <div class="section-label">Trip board</div>
+      <div class="section-label">Trip board${unreadBoard() ? ` <span class="chip warn">${unreadBoard()} new</span>` : ''}</div>
       ${latest ? `<div class="task-card" onclick="MyTrip.go('messages')"><div class="task-body">
           <div class="task-sub">${esc(latest.authorName)} · ${esc(stamp(latest.at))}</div>
           <div class="msg-preview">${esc(latest.text)}</div></div><span class="task-go" aria-hidden="true">›</span></div>`
@@ -1436,6 +1453,7 @@ const MyTrip = (() => {
         <div class="stat-tile" onclick="MyTrip.go('gear')"><div class="num">${verified}<span class="of"> / ${people.length}</span></div><div class="lbl">Gear verified</div></div>
         ${sectionOn('oneOnOne') ? `<div class="stat-tile" onclick="MyTrip.go('oneonone')"><div class="num">${booked}<span class="of"> / ${people.length}</span></div><div class="lbl">1-1s booked</div></div>` : ''}
       </div>
+      ${dashLinkHtml()}
       ${look.length ? `<div class="section-label">Gear to check</div>` + look.map(m => personLine(m, chip(reviewState(m)), `MyTrip.openMember('${m.id}')`)).join('') : ''}
       ${waiting.length ? `<div class="section-label">Waiting for a reply</div>` + waiting.map(m => personLine(m, `<span class="chip wait">${esc(stamp(lastThreadMessage(m.id).at))}</span>`, `MyTrip.openThread('${m.id}')`)).join('') : ''}
       ${noGear.length ? `<div class="section-label">No gear added yet</div><p class="fine-print">${esc(noGear.map(m => m.name).join(', '))}</p>` : ''}
@@ -1697,7 +1715,10 @@ const MyTrip = (() => {
   // ---------- Messages ----------
   function messageHtml(m){
     const staff = m.authorRole && m.authorRole !== 'participant';
-    const mine = s.me && m.authorId === s.me.id;
+    const mine = isMine(m);
+    const anon = !!m.anonymous;
+    // Who wrote an anonymous post: super admins only, and never in a preview.
+    const who = anon && m.realName && !previewing() ? `<span class="chip anon-who" title="Only super admins see this">Admins only: ${esc(m.realName)}</span>` : '';
     const canDelete = mine || canManageRole(m.authorRole);
     const editing = mine && s.editMsg === m.id;
     const body = editing
@@ -1708,9 +1729,9 @@ const MyTrip = (() => {
       : `<div class="msg-text">${esc(m.text)}</div>
         ${canDelete ? `<div class="msg-actions">${mine ? `<button class="link-btn-plain" onclick="MyTrip.editMessage('${esc(m.id)}')">Edit</button>` : ''}
           <button class="link-btn-plain" onclick="MyTrip.deleteMessage('${esc(m.id)}')">Delete</button></div>` : ''}`;
-    return `<div class="msg">
-      <span class="avatar small${staff ? ' staff' : ''}" aria-hidden="true">${esc(initials(m.authorName))}</span>
-      <div class="msg-body"><div class="msg-head"><strong>${esc(m.authorName)}</strong>${staff ? ` <span class="chip wait">${esc(ROLE_LABEL[m.authorRole])}</span>` : ''} <span class="msg-time">${esc(stamp(m.at))}${m.editedAt ? ' · edited' : ''}</span></div>
+    return `<div class="msg${anon ? ' anon' : ''}">
+      <span class="avatar small${staff ? ' staff' : ''}${anon ? ' anon' : ''}" aria-hidden="true">${anon ? '?' : esc(initials(m.authorName))}</span>
+      <div class="msg-body"><div class="msg-head"><strong>${anon ? 'Anonymous' : esc(m.authorName)}</strong>${staff ? ` <span class="chip wait">${esc(ROLE_LABEL[m.authorRole])}</span>` : ''}${anon && mine ? ` <span class="chip wait">You</span>` : ''}${who ? ' ' + who : ''} <span class="msg-time">${esc(stamp(m.at))}${m.editedAt ? ' · edited' : ''}</span></div>
       ${body}</div></div>`;
   }
   function composerHtml(id, placeholder, action){
@@ -1727,8 +1748,12 @@ const MyTrip = (() => {
     if(s.msgTab === 'board'){
       const board = s.messages.filter(m => !m.thread);
       html += `<p class="fine-print">Everyone on the trip sees these.</p>`;
+      if(TripData.setBoardEmails && !previewing()) html += `<label class="rent-toggle board-emails"><input type="checkbox"${s.me.boardEmails !== false ? ' checked' : ''} onchange="MyTrip.setBoardEmails(this.checked)"> Email me when someone posts here</label>`;
       html += board.length ? board.map(messageHtml).join('') : `<p class="exp-empty">No posts yet.</p>`;
-      return html + composerHtml('boardText', 'Write to the whole trip…', "MyTrip.post('board')");
+      html += composerHtml('boardText', 'Write to the whole trip…', "MyTrip.post('board')");
+      if(s.me.role === 'participant') html += `<label class="rent-toggle anon-toggle"><input type="checkbox" id="boardAnon"> Post anonymously</label>
+        <p class="fine-print anon-help">Your name is hidden from everyone on the trip, staff included. WLV's super admins can still see who posted.</p>`;
+      return html;
     }
     if(!staff){
       const thread = s.messages.filter(m => m.thread === s.me.id);
@@ -2018,6 +2043,132 @@ const MyTrip = (() => {
     return html;
   }
 
+  // ---------- Trip board: yours, and what's new ----------
+  const isMine = m => !!s.me && ((!!m.authorId && m.authorId === s.me.id) || m.mine === true || (!!m.anonOf && m.anonOf === s.me.id));
+  // When you last saw the trip board, in this browser.
+  const seenKey = () => 'wlv-board-seen:' + s.me.id;
+  function unreadBoard(){
+    if(!s.me || previewing()) return 0;
+    let seen = '';
+    try{ seen = localStorage.getItem(seenKey()) || ''; }catch(e){}
+    return s.messages.filter(m => !m.thread && m.at > seen && !isMine(m)).length;
+  }
+  function markBoardSeen(){
+    if(!s.me || previewing()) return;
+    const board = s.messages.filter(m => !m.thread);
+    if(board.length) try{ localStorage.setItem(seenKey(), board[board.length - 1].at); }catch(e){}
+  }
+  async function setBoardEmails(on){
+    await TripData.setBoardEmails(s.trip.id, on);
+    s.me.boardEmails = on;
+    s.notice = on ? 'We’ll email you when someone posts on the trip board.' : 'No more emails about trip board posts. You can turn them back on here.';
+    render();
+  }
+
+  // ---------- Program dashboard: every trip you staff (every trip, for super admins) ----------
+  function dashLinkHtml(){
+    if(!TripData.programDashboard || previewing()) return '';
+    return `<div class="task-card" onclick="MyTrip.openDashboard()"><span class="task-icon" aria-hidden="true">▦</span>
+      <div class="task-body"><div class="task-title">Program dashboard</div><div class="task-sub">${s.admin ? 'Every trip' : 'All the trips you staff'}, at a glance.</div></div>
+      <span class="task-go" aria-hidden="true">›</span></div>`;
+  }
+  async function openDashboard(){
+    s.dashBack = s.step;
+    s.step = 'dash'; s.dash = null; s.notice = ''; s.error = '';
+    render();
+    window.scrollTo({ top:0 });
+    try{ s.dash = await TripData.programDashboard(); }
+    catch(e){ console.error(e); s.dash = []; s.error = friendly(e); }
+    render();
+    focusHeading(document.getElementById('screen-trip'));
+  }
+  function closeDashboard(){
+    s.step = s.dashBack && s.dashBack !== 'dash' ? s.dashBack : (s.me ? 'in' : 'code');
+    s.error = '';
+    render();
+    window.scrollTo({ top:0 });
+  }
+  // The numbers for one trip. The gear helpers read s.trip, so it's swapped in while counting.
+  function tripStats(x){
+    const saved = s.trip;
+    s.trip = x.trip;
+    try{
+      const people = x.members.filter(m => m.role === 'participant');
+      const hasGear = m => Object.keys(m.gear || {}).length > 0;
+      const state = m => hasGear(m) ? reviewState(m).key : 'none';
+      const n = k => people.filter(m => state(m) === k).length;
+      const rentals = RENTABLE.map(c => [c, people.filter(m => isRental(m, c)).length]).filter(([, k]) => k);
+      const packingTotal = packingItems().length;
+      const exp = adminExpedition(x.trip);
+      return {
+        id:x.trip.id, name:exp.name || 'Trip', location:exp.location || '', starts:x.trip.starts, ends:x.trip.ends,
+        role:x.memberRole || null, people:people.length, staff:x.members.filter(isStaff).length,
+        ok:n('ok'), warn:n('warn'), changed:n('changed'), wait:n('wait'), none:n('none'), rentals,
+        packed:packingTotal ? people.filter(m => { const c = packingCount(m); return c.total && c.done === c.total; }).length : null,
+        flights:sectionOn('travel') ? people.filter(m => m.travel && !legEmpty(m.travel.arrive)).length : null,
+        oneOnOne:sectionOn('oneOnOne') ? people.filter(m => m.oneOnOne).length : null,
+        posts:x.boardPosts || 0,
+        behind:people.filter(m => ['none', 'warn'].includes(state(m))).map(m => ({ name:m.name, why:state(m) === 'none' ? 'no gear yet' : 'changes requested' }))
+      };
+    } finally { s.trip = saved; }
+  }
+  function dashHtml(){
+    const today = todayIso();
+    let trips = [];
+    try{ trips = (s.dash || []).map(tripStats); }catch(e){ console.error(e); }
+    const current = trips.filter(t => !(t.ends && t.ends < today));
+    const past = trips.filter(t => t.ends && t.ends < today);
+    const sum = k => current.reduce((a, t) => a + (t[k] || 0), 0);
+    const rentTotals = RENTABLE.map(c => [c, current.reduce((a, t) => a + ((t.rentals.find(r => r[0] === c) || [])[1] || 0), 0)]).filter(([, k]) => k);
+    const body = !s.dash ? `<p class="subtext">Loading…</p>`
+      : !trips.length ? `<p class="exp-empty">${s.admin ? 'No trips yet.' : 'You’re not staff on any trips yet.'}</p>`
+      : `<div class="stat-grid">
+          <div class="stat-tile static"><div class="num">${current.length}</div><div class="lbl">Upcoming trip${current.length === 1 ? '' : 's'}</div></div>
+          <div class="stat-tile static"><div class="num">${sum('people')}</div><div class="lbl">Participants</div></div>
+          <div class="stat-tile static"><div class="num">${sum('ok')}<span class="of"> / ${sum('people')}</span></div><div class="lbl">Gear verified</div></div>
+          <div class="stat-tile static"><div class="num">${sum('none')}</div><div class="lbl">No gear added yet</div></div>
+        </div>
+        ${rentTotals.length ? `<div class="dash-rentals"><strong>Renting from WLV, upcoming trips:</strong> ${rentTotals.map(([c, k]) => `${esc(gearLabel(c))} ${k}`).join(' · ')}</div>` : ''}
+        <div class="section-label">Upcoming · ${current.length}</div>
+        ${current.map(dashTripHtml).join('') || `<p class="fine-print">None.</p>`}
+        ${past.length ? `<div class="section-label">Ended · ${past.length}</div>` + past.map(dashTripHtml).join('') : ''}`;
+    return `<div class="trip-shell">
+      <nav class="admin-bar">
+        <span class="trip-nav-link" onclick="MyTrip.closeDashboard()">← Back</span>
+        <span class="trip-nav-right"><button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button></span>
+      </nav>
+      <main class="trip-inner dash">
+        <div class="eyebrow">${s.admin ? 'Every trip' : 'Trips you staff'}</div>
+        <h1 class="trip-h2" tabindex="-1">Program dashboard.</h1>
+        <p class="subtext">Where each crew stands on gear, packing, flights, and 1-1s.</p>
+        ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
+        ${body}
+      </main></div>`;
+  }
+  function dashTripHtml(t){
+    const d = t.starts ? daysUntil(t.starts) : null;
+    const when = d == null ? '' : d > 1 ? `${d} days to go` : d === 1 ? 'Starts tomorrow' : d === 0 ? 'Starts today' : t.ends && t.ends < todayIso() ? 'Ended' : 'On expedition';
+    const segs = [['ok', 'Verified'], ['changed', 'Changed since checked'], ['wait', 'To check'], ['warn', 'Changes requested'], ['none', 'No gear yet']].filter(([k]) => t[k]);
+    const of = (k, label) => t[k] == null ? '' : `<div class="dash-fact"><span>${label}</span><strong>${t[k]} of ${t.people}</strong></div>`;
+    const behind = t.behind.slice(0, 8).map(b => `${esc(b.name)} <span class="fine">(${b.why})</span>`).join(', ') + (t.behind.length > 8 ? `, and ${t.behind.length - 8} more` : '');
+    return `<section class="dash-trip">
+      <div class="dash-head"><div><div class="person-name">${esc(t.name)}</div>
+        <div class="person-sub">${esc(tripDates({ starts:t.starts, ends:t.ends }))}${when ? ' · ' + when : ''}</div></div>
+        ${t.role ? `<span class="chip ok">${esc(ROLE_LABEL[t.role] || '')}</span>` : `<span class="chip wait">Not joined</span>`}</div>
+      ${t.people ? `<div class="dash-bar" role="img" aria-label="${segs.map(([k, l]) => `${t[k]} ${l.toLowerCase()}`).join(', ')}">${segs.map(([k]) => `<span class="seg ${k}" style="flex:${t[k]}"></span>`).join('')}</div>
+        <div class="dash-legend">${segs.map(([k, l]) => `<span><i class="dot ${k}"></i>${l} ${t[k]}</span>`).join('')}</div>` : `<p class="fine-print">No participants yet.</p>`}
+      <div class="dash-facts">
+        <div class="dash-fact"><span>Crew</span><strong>${t.people} participant${t.people === 1 ? '' : 's'} · ${t.staff} staff</strong></div>
+        ${t.people ? of('packed', 'Packing list done') + of('flights', 'Flights added') + of('oneOnOne', '1-1s booked') : ''}
+        ${t.rentals.length ? `<div class="dash-fact"><span>Renting from WLV</span><strong>${t.rentals.map(([c, k]) => `${esc(gearLabel(c))} ${k}`).join(' · ')}</strong></div>` : ''}
+        <div class="dash-fact"><span>Trip board posts</span><strong>${t.posts}</strong></div>
+      </div>
+      ${t.behind.length ? `<p class="dash-behind"><strong>Behind on gear:</strong> ${behind}</p>` : ''}
+      ${t.role ? `<button class="btn secondary small" onclick="MyTrip.switchTrip('${esc(t.id)}')">Open trip</button>`
+        : `<p class="fine-print">To see its people, join it from <span class="text-link" onclick="MyTrip.openAdmin()">Admin</span>.</p>`}
+    </section>`;
+  }
+
   // ---------- Your trips (for people on more than one) ----------
   function tripsHtml(){
     const roleText = r => ROLE_LABEL[r] || '';
@@ -2033,6 +2184,7 @@ const MyTrip = (() => {
       <nav class="admin-bar">
         <span class="trip-nav-link" onclick="MyTrip.closeTrips()">← Back</span>
         <span class="trip-nav-right">
+          ${TripData.programDashboard && (s.admin || s.myTrips.some(x => x.memberRole !== 'participant')) ? `<button class="trip-signout" onclick="MyTrip.openDashboard()">Dashboard</button>` : ''}
           ${s.admin ? `<button class="trip-signout" onclick="MyTrip.openAdmin()">Admin</button>` : ''}
           <button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button>
         </span>
@@ -2205,7 +2357,8 @@ const MyTrip = (() => {
         ${s.notice ? `<div class="trip-notice" role="status">${s.notice}</div>` : ''}
         ${s.error && !formOpen ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
         ${s.adminEdit === 'new' ? tripFormHtml(null)
-          : `<button class="btn" onclick="MyTrip.adminEdit('new')"${formOpen ? ' disabled' : ''}>Add a trip</button>`}
+          : `<div class="button-row"><button class="btn" onclick="MyTrip.adminEdit('new')"${formOpen ? ' disabled' : ''}>Add a trip</button>
+            <button class="btn secondary" onclick="MyTrip.openDashboard()">Program dashboard</button></div>`}
         ${joinBoxHtml(current)}
         <div class="section-label">Trips · ${current.length}</div>
         ${current.map(adminTripHtml).join('') || `<p class="fine-print">No trips yet.</p>`}
@@ -2909,8 +3062,10 @@ const MyTrip = (() => {
     const text = val(id);
     if(!text) return;
     const thread = kind === 'board' ? null : (isStaff(s.me) ? s.thread : s.me.id);
+    const anonBox = document.getElementById('boardAnon');
+    const anonymous = kind === 'board' && s.me.role === 'participant' && !!(anonBox && anonBox.checked);
     await TripData.postMessage(s.trip.id, { id:TripData.newId('x'), at:new Date().toISOString(),
-      authorId:s.me.id, authorName:s.me.name, authorRole:s.me.role, text, thread });
+      authorId:s.me.id, authorName:s.me.name, authorRole:s.me.role, text, thread, anonymous });
     await refresh();
     render();
   }
@@ -3107,13 +3262,16 @@ const MyTrip = (() => {
     return hasSession() ? `<button class="cat-tab" data-section="trip" onclick="MyTrip.open()">My expedition</button>` : '';
   }
   // Links like …/#trip or …/#trip=PATAGONIA. The demo also has personal links: …/#trip=PATAGONIA&me=m-abc.
+  // Board emails link to …/#trip&open=<trip id>&view=messages.
   async function fromLink(){
     const hash = location.hash || '';
     if(!hash.startsWith('#trip')) return false;
     const params = new URLSearchParams(hash.slice(1));
     const code = params.get('trip');
     const me = params.get('me');
+    const openTrip = params.get('open'), view = params.get('view');
     history.replaceState(null, '', location.pathname + location.search);
+    if(openTrip && !TripData.isDemo) writeSession({ tripId:openTrip });
     if(code && me && TripData.isDemo){
       const found = await TripData.findCode(code);
       const members = found ? await TripData.listMembers(found.trip.id) : [];
@@ -3126,7 +3284,8 @@ const MyTrip = (() => {
     }
     refreshLinks();
     buildTabs();
-    await open();
+    if(view === 'messages') s.msgTab = 'board';
+    await open(view === 'messages' ? 'messages' : undefined);
     if(s.step === 'code' && s.pendingCode) await join();
     return true;
   }
@@ -3169,7 +3328,8 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)), togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
+    copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)),
+    setBoardEmails:ro(guard(setBoardEmails)), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,

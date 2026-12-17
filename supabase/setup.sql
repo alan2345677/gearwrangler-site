@@ -151,12 +151,26 @@ do $$ declare c text; begin
 end $$;
 alter table public.members add constraint members_gear_photos_check
   check (gear_photos is null or pg_column_size(gear_photos) < 30000);
+-- Added Dec 2026: anonymous trip board posts, and emails about new board posts.
+--   An anonymous post is stored as "Anonymous", with no author. Who wrote it is kept in
+--   message_authors, which only super admins can read (through board_extras).
+--   emailed_at: when the board-notify function emailed the trip about the post.
+--   board_emails: whether this person wants those emails (they can turn them off).
+alter table public.messages add column if not exists anonymous boolean not null default false;
+alter table public.messages add column if not exists emailed_at timestamptz;
+alter table public.members add column if not exists board_emails boolean not null default true;
+create table if not exists public.message_authors (
+  message_id uuid primary key references public.messages(id) on delete cascade,
+  member_id  uuid references public.members(id) on delete set null,  -- they left: the name stays
+  name       text not null
+);
 
 alter table public.trips         enable row level security;
 alter table public.members       enable row level security;
 alter table public.messages      enable row level security;
 alter table public.code_attempts enable row level security;
 alter table public.admins        enable row level security;
+alter table public.message_authors enable row level security;  -- no policies: nobody reads it directly
 
 
 -- ---------- Codes: tidy them so 'patagonia 7kq3' and 'PATAGONIA-7KQ3' match ----------
@@ -319,7 +333,7 @@ drop function if exists public.trip_members(text);
 create function public.trip_members(p_trip text)
 returns table (id uuid, name text, about text, role text, booking_url text, gear jsonb,
                gear_updated_at timestamptz, review jsonb, one_on_one jsonb, joined_at timestamptz,
-               travel jsonb, travel_shared boolean, gear_photos jsonb)
+               travel jsonb, travel_shared boolean, gear_photos jsonb, board_emails boolean)
 language sql stable security definer set search_path = '' as $$
   select m.id, m.name, m.about, m.role,
     case when m.role <> 'participant' then m.booking_url end,
@@ -330,7 +344,8 @@ language sql stable security definer set search_path = '' as $$
     m.joined_at,
     case when x.full or m.travel_shared then m.travel end,
     m.travel_shared,
-    case when x.full then m.gear_photos end
+    case when x.full then m.gear_photos end,
+    case when m.user_id = auth.uid() then m.board_emails end
   from public.members m
   cross join lateral (select (m.user_id = auth.uid() or public.is_staff(p_trip)) as full) x
   where m.trip_id = p_trip and public.my_member_id(p_trip) is not null
@@ -914,11 +929,18 @@ create or replace function public.messages_fill() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare a public.members;
 begin
+  new.at := now();
+  new.emailed_at := null;
+  -- Anonymous: only post_anonymously can make these, and it records the author separately.
+  if new.anonymous and new.author_id is null and current_setting('app.anon_post', true) = 'on' then
+    new.author_name := 'Anonymous'; new.author_role := 'participant'; new.thread := null;
+    return new;
+  end if;
+  new.anonymous := false;
   select * into a from public.members m where m.id = new.author_id;
   if a.id is null then raise exception 'Unknown author.'; end if;
   new.author_name := a.name;
   new.author_role := a.role;
-  new.at := now();
   return new;
 end $$;
 drop trigger if exists messages_fill on public.messages;
@@ -938,12 +960,105 @@ begin
   new.id := old.id; new.trip_id := old.trip_id; new.author_id := old.author_id;
   new.author_name := old.author_name; new.author_role := old.author_role;
   new.thread := old.thread; new.at := old.at;
+  new.anonymous := old.anonymous; new.emailed_at := old.emailed_at;
   new.edited_at := case when new.text is distinct from old.text then now() else old.edited_at end;
   return new;
 end $$;
 drop trigger if exists messages_edit on public.messages;
 create trigger messages_edit before update on public.messages
   for each row execute function public.messages_edit();
+
+-- ---------- Anonymous trip board posts ----------
+-- Participants can post on the trip board without their name. Everyone sees "Anonymous";
+-- super admins on the trip see who wrote it. Staff can still delete it, like any participant's post.
+create or replace function public.post_anonymously(p_trip text, p_text text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare me public.members; new_id uuid;
+begin
+  select * into me from public.members m where m.trip_id = p_trip and m.user_id = auth.uid();
+  if me.id is null then raise exception 'Join this trip first.'; end if;
+  if me.role <> 'participant' then raise exception 'Only participants can post anonymously.'; end if;
+  perform set_config('app.anon_post', 'on', true);
+  insert into public.messages (trip_id, author_id, author_name, author_role, thread, text, anonymous)
+    values (p_trip, null, 'Anonymous', 'participant', null, p_text, true) returning id into new_id;
+  perform set_config('app.anon_post', '', true);
+  insert into public.message_authors (message_id, member_id, name) values (new_id, me.id, me.name);
+  return new_id;
+end $$;
+
+-- True if you wrote this anonymous post (for editing and deleting it).
+create or replace function public.my_anon_post(p_message uuid, p_trip text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.message_authors a
+                 where a.message_id = p_message and a.member_id = public.my_member_id(p_trip))
+$$;
+
+-- For the trip board: which anonymous posts are yours, and (super admins only) who wrote each one.
+create or replace function public.board_extras(p_trip text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'mine', coalesce((select jsonb_agg(a.message_id) from public.message_authors a
+                        join public.messages msg on msg.id = a.message_id
+                      where msg.trip_id = p_trip and a.member_id = public.my_member_id(p_trip)), '[]'::jsonb),
+    'authors', case when public.is_admin() then coalesce((select jsonb_object_agg(a.message_id, a.name)
+                        from public.message_authors a join public.messages msg on msg.id = a.message_id
+                      where msg.trip_id = p_trip), '{}'::jsonb) end)
+  where public.my_member_id(p_trip) is not null
+$$;
+
+-- ---------- Emails about new trip board posts ----------
+-- Turn your own board emails on or off for a trip.
+create or replace function public.set_board_emails(p_trip text, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.members set board_emails = coalesce(p_on, true) where trip_id = p_trip and user_id = auth.uid();
+  if not found then raise exception 'Join this trip first.'; end if;
+end $$;
+
+-- Used by the board-notify Edge Function (with the service role key), never by the website.
+-- Marks a new board post as emailed and returns who to email, once per post. Posts more than
+-- an hour old are skipped, so a late retry doesn't send stale news.
+create or replace function public.board_email_batch(p_message uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare msg public.messages; t public.trips;
+begin
+  update public.messages set emailed_at = now()
+    where id = p_message and thread is null and emailed_at is null and at > now() - interval '1 hour'
+    returning * into msg;
+  if msg.id is null then return null; end if;
+  select * into t from public.trips where id = msg.trip_id;
+  return jsonb_build_object(
+    'tripId', t.id,
+    'tripName', coalesce(nullif(t.name, ''), t.expedition_id, 'your trip'),
+    'author', msg.author_name,
+    'text', msg.text,
+    'to', coalesce((select jsonb_agg(distinct u.email)
+                      from public.members m join auth.users u on u.id = m.user_id
+                     where m.trip_id = msg.trip_id and m.board_emails
+                       and m.id is distinct from msg.author_id
+                       and not exists (select 1 from public.message_authors a where a.message_id = msg.id and a.member_id = m.id)
+                       and u.email is not null), '[]'::jsonb));
+end $$;
+
+-- ---------- Program dashboard ----------
+-- Every trip you're staff on (VF, guide, or admin who joined), or every trip for super admins,
+-- with its people and their gear, checks, and flights. The website works out the numbers.
+create or replace function public.program_dashboard() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'trip', (public.trip_json(t, 'staff') - 'code' - 'staffCode') || jsonb_build_object('ends', t.ends),
+      'memberRole', mm.role,
+      'members', (select coalesce(jsonb_agg(jsonb_build_object(
+          'id', m.id, 'name', m.name, 'role', m.role, 'gear', m.gear, 'review', m.review,
+          'gear_photos', m.gear_photos, 'travel', m.travel, 'travel_shared', m.travel_shared,
+          'one_on_one', m.one_on_one, 'joined_at', m.joined_at) order by m.joined_at), '[]'::jsonb)
+        from public.members m where m.trip_id = t.id),
+      'boardPosts', (select count(*) from public.messages msg where msg.trip_id = t.id and msg.thread is null)
+    ) order by t.starts nulls last, t.created_at), '[]'::jsonb)
+  from public.trips t
+  left join public.members mm on mm.trip_id = t.id and mm.user_id = auth.uid()
+  where auth.uid() is not null and (public.is_admin() or mm.role in ('vf', 'guide', 'admin'))
+$$;
 
 
 -- ---------- Who can read and write what ----------
@@ -974,19 +1089,20 @@ create policy messages_insert on public.messages for insert to authenticated
             where p.id = thread and p.trip_id = messages.trip_id and p.role = 'participant'))
     ));
 
--- Your own messages only.
+-- Your own messages only (anonymous ones included).
 drop policy if exists messages_update on public.messages;
 create policy messages_update on public.messages for update to authenticated
-  using      (author_id is not null and author_id = public.my_member_id(trip_id))
-  with check (author_id is not null and author_id = public.my_member_id(trip_id));
+  using      ((author_id is not null and author_id = public.my_member_id(trip_id)) or public.my_anon_post(id, trip_id))
+  with check ((author_id is not null and author_id = public.my_member_id(trip_id)) or public.my_anon_post(id, trip_id));
 
 drop policy if exists messages_delete on public.messages;
 create policy messages_delete on public.messages for delete to authenticated
   using ((author_id is not null and author_id = public.my_member_id(trip_id))
+         or public.my_anon_post(id, trip_id)
          or public.can_manage(trip_id, author_role));
 
 -- Table access: nothing for signed-out visitors. Signed-in people go through the rules above.
-revoke all on public.trips, public.members, public.messages, public.code_attempts, public.admins from anon, authenticated;
+revoke all on public.trips, public.members, public.messages, public.code_attempts, public.admins, public.message_authors from anon, authenticated;
 grant select, update on public.members to authenticated;
 grant select, insert, delete on public.messages to authenticated;
 grant update (text) on public.messages to authenticated;  -- the text only
@@ -1009,7 +1125,9 @@ revoke execute on function
   public.admin_update_trip(text, text, text, date, date, text, text, text),
   public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
   public.clean_gear_list(jsonb), public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
-  public.set_trip_features(text, jsonb)
+  public.set_trip_features(text, jsonb),
+  public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
+  public.set_board_emails(text, boolean), public.board_email_batch(uuid), public.program_dashboard()
   from public, anon, authenticated;
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
@@ -1022,7 +1140,10 @@ grant execute on function
   public.admin_update_trip(text, text, text, date, date, text, text, text),
   public.admin_list_admins(), public.admin_add_admin(text), public.admin_remove_admin(uuid),
   public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
-  public.set_trip_features(text, jsonb)
+  public.set_trip_features(text, jsonb),
+  public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
+  public.set_board_emails(text, boolean), public.program_dashboard()
   to authenticated;
+grant execute on function public.board_email_batch(uuid) to service_role;
 
 select 'Setup done. Next: run check.sql.' as result;
