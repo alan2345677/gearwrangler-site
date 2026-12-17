@@ -1469,12 +1469,12 @@ const MyTrip = (() => {
     const check = gearCheck(me);
     const review = reviewState(me);
     const exp = expedition();
-    let html = `<div class="eyebrow">GearWrangler</div><h2 class="trip-h2" tabindex="-1">My gear for this trip.</h2>`;
+    let html = `<div class="eyebrow">GearWrangler</div><h2 class="trip-h2" tabindex="-1">My gear for this trip.</h2>` + crewNoteHtml(exp.gearNeeds);
     if(!check){
       return html + `<p class="subtext">Gear needs for this trip haven't been estimated yet.</p>`;
     }
     if(!check.total){
-      return html + gearExtrasHtml(exp.gearNeeds) + (packingItems().length ? packingListHtml(me, previewing() ? 'view' : 'edit')
+      return html + (packingItems().length ? packingListHtml(me, previewing() ? 'view' : 'edit')
         : `<p class="subtext">This trip doesn't need any of the gear the site checks.</p>`);
     }
     html += `<div class="readiness"><div class="readiness-num">${check.met} of ${check.total}</div>
@@ -1492,12 +1492,12 @@ const MyTrip = (() => {
       <button class="btn secondary small" onclick="MyTrip.copyKit()">Copy ${copyable === 1 ? 'it' : 'them'} to this trip</button></div>`;
     html += `<p class="fine-print">For each item: type its name${TripData.setGearPhoto ? ', add a photo of it and its tag' : ''}, or shop for one. Only you and your trip's staff see this list${TripData.setGearPhoto ? ' and the photos' : ''}.${hasList() ? '' : " Wharton's gear list is final."}</p>`;
     html += checkListHtml(check, me, previewing() ? 'view' : 'edit');
-    return html + gearExtrasHtml(exp.gearNeeds) + packingListHtml(me, previewing() ? 'view' : 'edit');
+    return html + packingListHtml(me, previewing() ? 'view' : 'edit');
   }
-  // The gear list's note. (Its other items are the packing list below.)
-  function gearExtrasHtml(needs){
-    if(!needs || !needs.note) return '';
-    return `<div class="review-card"><div class="review-head"><strong>From the gear list</strong></div><p class="info-notes">${esc(needs.note)}</p></div>`;
+  // The gear list's note for the crew, first thing on the gear pages.
+  function crewNoteHtml(needs, staff){
+    if(!needs || !String(needs.note || '').trim()) return '';
+    return `<aside class="crew-note" role="note"><div class="crew-note-label">${staff ? 'Note for the crew · shown first on their gear page' : 'Read first · Note from your trip staff'}</div><p>${esc(needs.note)}</p></aside>`;
   }
 
   // ---------- Packing list: the gear list's other items ----------
@@ -1604,7 +1604,7 @@ const MyTrip = (() => {
     const order = m => !Object.keys(m.gear || {}).length ? 4 : { warn:0, changed:1, wait:2, ok:3 }[reviewState(m).key];
     const sorted = people.slice().sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
     let html = `<h2 class="trip-h2" tabindex="-1">Gear check.</h2>
-      <p class="subtext">The site checks each list against ${listWord()}. You make the call.</p>`;
+      <p class="subtext">The site checks each list against ${listWord()}. You make the call.</p>` + crewNoteHtml(expedition().gearNeeds, true);
     if(!people.length) return html + `<p class="exp-empty">No participants yet. Share the participant code from Home.</p>`;
     html += rentalsHtml(people);
     html += sorted.map(m => {
@@ -1641,7 +1641,7 @@ const MyTrip = (() => {
           ${chip(state)}
         </button>${body}</div>`;
     }).join('');
-    return html + gearExtrasHtml(expedition().gearNeeds);
+    return html;
   }
 
   // ---------- Crew ----------
