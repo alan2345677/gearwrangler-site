@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 166 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 188 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -122,6 +122,42 @@ The photos are private. They're kept in the **gear-photos** storage bucket, whic
 
 Removing someone from a trip doesn't delete their photos. To clear them, delete their folder in **Storage → gear-photos → (trip id)**. Deleting a trip: also delete its folder there.
 
+## The trip board: anonymous posts and what's new
+
+- **Anonymous posts.** Under the trip board's message box, participants can tick **Post anonymously**. Everyone on the trip, staff included, sees "Anonymous". Super admins on that trip also see a purple **Admins only: (name)** tag on the post, except while previewing as a participant. The author's name is kept in a separate table (`message_authors`) that nobody can read directly; only super admins get names from it. Staff can still delete an anonymous post, like any participant's. Staff can't post anonymously.
+- **What's new.** The Messages tab shows a count of trip board posts you haven't seen yet, and the trip's Home page says "N new". This is remembered per browser.
+- **Emails.** Once set up (next section), everyone on a trip gets an email when someone posts on its trip board, apart from the person who posted. Each person can untick **Email me when someone posts here** at the top of the trip board. Private messages are never emailed.
+
+## Emails about new trip board posts
+
+The site doesn't send email by itself, so this uses [Resend](https://resend.com), an email service. Its free plan sends up to 100 emails a day and 3,000 a month; one post on a 15-person trip is 14 emails. You set this up once, and it takes about 20 minutes. Until it's done, everything else works and no emails go out.
+
+1. **Make a Resend account** at resend.com.
+2. **Verify wlvhandbook.com.** In Resend, go to **Domains → Add domain** and enter `wlvhandbook.com`. Resend shows a few DNS records. Add them wherever the domain's DNS is managed (if the domain was bought through Vercel: Vercel → your account → **Domains → wlvhandbook.com → DNS Records**). Then click **Verify** in Resend. It can take a few minutes to an hour.
+3. **Make an API key.** In Resend: **API Keys → Create API key**, with **Sending access**. Copy it (it starts with `re_`).
+4. **Add the function.** In Supabase: **Edge Functions → Deploy a new function → Via Editor**. Name it `board-notify`. Replace the sample code with everything in `supabase/functions/board-notify/index.ts` from this repository, then click **Deploy**.
+5. **Add its secrets.** In Supabase: **Edge Functions → Secrets**. Add:
+   - `RESEND_API_KEY`: the key from step 3.
+   - `NOTIFY_FROM`: `WLV Handbook <handbook@wlvhandbook.com>`. Any address at the domain you verified works; nobody needs to receive mail there.
+6. **Call it when someone posts.** In Supabase: **Database → Webhooks → Create a new hook** (if asked, enable webhooks first).
+   - Name: `board-notify`.
+   - Table: `messages`. Events: **Insert** only.
+   - Type: **Supabase Edge Functions**, then pick `board-notify`. Method **POST**.
+   - Under HTTP Headers, click **Add auth header with service key**.
+   - Click **Create webhook**.
+7. **Try it.** Post on a trip board you're on, from another account on the same trip, and check your inbox (and spam folder). If nothing arrives, open **Edge Functions → board-notify → Logs** in Supabase, or **Emails** in Resend.
+
+The function asks the database who to email, and the database answers only once per post and only for trip board posts under an hour old. So nothing is sent twice, and private messages are never sent. Emails go to each person separately, so nobody sees the others' addresses.
+
+## Program dashboard
+
+Venture Fellows, guides, and super admins have a **Program dashboard**. Open it from the card on a trip's Home page (staff only), the **Dashboard** button on **Switch trip**, or **Program dashboard** in **Manage trips**.
+
+- **Staff** (Venture Fellows and guides) see only the trips they're staff on.
+- **Super admins** see every trip, including ones they haven't joined. For those they get the numbers and names, but to open the trip they join it from Manage trips.
+
+At the top are totals for upcoming trips: participants, gear verified, people with no gear yet, and how many of each item people are renting from WLV. Each trip then shows a bar of where its participants stand on gear (verified, changed since checked, to check, changes requested, no gear yet), the crew size, packing lists finished, flights added, 1-1s booked (if those sections are on), rentals, trip board posts, and who's behind on gear. Ended trips are listed last.
+
 ## Day to day
 
 - **New trip:** Manage trips → Add a trip.
@@ -141,11 +177,14 @@ These rules are enforced by the database, so nobody can get around them from the
 - Participants see their crew's names, not each other's gear, staff checks, or 1-1s.
 - Private messages are visible only to that participant and the trip's staff.
 - You can edit or delete your own messages, and nobody else's. Edited messages say "edited".
+- Anonymous trip board posts: only participants can make them, only the author and super admins on the trip can tell who wrote one, and only the author can edit it.
+- Only the board-notify function (using the service role key) can get a trip's email addresses, and only for a new trip board post.
+- The program dashboard shows staff only the trips they're staff on. Super admins see every trip.
 - Only a trip's own staff can check gear, and each item's check is signed with the real name of whoever made it.
 - Flights: you always see your own, and your trip's staff see everyone's. The rest of the crew sees yours only if you tick "Show my flights to my crew".
 - Only a trip's own staff can change its Trip info (meeting point, airport, notes), and the edit is signed with their name.
 - After 10 wrong codes in an hour, that account can't try more codes until the hour is up.
-- Only super admins can add trips, change codes, or add admins, and nobody can make themselves one. Admins don't see a trip's people, gear, or messages unless they join it, and when they do they're listed in its crew as WLV admin.
+- Only super admins can add trips, change codes, or add admins, and nobody can make themselves one. Admins don't see a trip's messages unless they join it, and when they do they're listed in its crew as WLV admin. They do see every trip's people and gear on the program dashboard.
 - Removing someone as an admin also takes them off every trip they joined as WLV admin.
 - Managing people (Crew tab → **Manage**): super admins on a trip can rename anyone, change their role, remove them, and delete any message. A trip's Venture Fellows can do the same, but only to participants and guides. Nobody can do this to themselves or make someone an admin. Removed people can rejoin with the code, starting fresh.
 - New codes need at least 8 characters, including a number, and can't match any other trip's code.
