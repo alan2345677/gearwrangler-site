@@ -663,6 +663,7 @@ const MyTrip = (() => {
     const gear = member.gear || {};
     const rows = tripNeeds(exp.gearNeeds).map(n => {
       const entry = gear[n.cat] || null;
+      if(entry && entry.rental) return { cat:n.cat, ok:true, rental:true, unknown:false, entry, problem:'', need:n };
       const unknown = !!entry && unrated(entry);
       const ok = !!entry && !unknown && meetsNeed(n.cat, entryLevel(n.cat, entry), n.required);
       const problem = ok || unknown ? '' : entry ? shortfallText(n.cat, n.required, entrySpecs(n.cat, entry)) : `Needs ${needPhrase(n.cat, n.text)}.`;
@@ -689,7 +690,7 @@ const MyTrip = (() => {
   }
   function reviewKeys(member){
     const check = gearCheck(member);
-    return (check ? check.rows.map(r => r.cat) : []).concat(packingItems().map(x => x.key));
+    return (check ? check.rows.filter(r => !r.rental).map(r => r.cat) : []).concat(packingItems().map(x => x.key));
   }
   function itemReview(member, key){
     const r = member.review && member.review.items && member.review.items[key];
@@ -801,10 +802,11 @@ const MyTrip = (() => {
   // member and photos: whose gear photos to show, and 'edit' (yours) or 'view' (staff, or a preview).
   function checkListHtml(check, member, photos){
     const edit = photos === 'edit';
-    return `<ul class="check-list">` + check.rows.map(r => `<li class="${r.ok ? 'ok' : r.unknown ? 'unknown' : 'warn'}">
+    return `<ul class="check-list">` + check.rows.map(r => r.rental ? rentalRowHtml(r, edit) : `<li class="${r.ok ? 'ok' : r.unknown ? 'unknown' : 'warn'}">
         <span class="check-mark" aria-hidden="true">${r.ok ? '✓' : r.unknown ? '?' : '✗'}</span>
         <div class="check-body"><div class="check-cat">${esc(gearLabel(r.cat))}</div>
         <div class="check-name">${r.entry ? esc(r.entry.name) : 'Nothing added'}</div>
+        ${edit && RENTABLE.includes(r.cat) ? rentToggleHtml(r.cat, false) : ''}
         ${r.problem ? `<div class="check-problem">${esc(r.problem)}</div>` : ''}
         ${member ? itemReviewHtml(member, r.cat, photos === 'staff') : ''}
         ${r.unknown ? `<div class="check-unknown">${edit ? 'Not in GearWrangler’s list, so your staff will check it. Photos help.' : 'Not in GearWrangler’s list, so the site can’t check it. See the photos.'}</div>` : ''}
@@ -813,6 +815,46 @@ const MyTrip = (() => {
         ${member && photos ? gearPhotosHtml(member, r.cat, photos) : ''}</div>
         <span class="sr-only">${r.ok ? 'Meets the need' : r.unknown ? 'For staff to check' : 'Does not meet the need'}</span>
       </li>`).join('') + `</ul>`;
+  }
+
+  // ---------- Renting from WLV ----------
+  // Participants can rent these from WLV instead of bringing their own. A rental counts as
+  // meeting the need, and staff don't check it; gear people bring themselves gets checked.
+  const RENTABLE = ['bag', 'pad', 'pack', 'headlamp'];
+  const RENTAL_NAME = 'Renting from WLV';
+  const isRental = (m, cat) => !!((m.gear || {})[cat] && m.gear[cat].rental);
+  function rentToggleHtml(cat, on){
+    return `<label class="rent-toggle"><input type="checkbox"${on ? ' checked' : ''} onchange="MyTrip.setRental('${cat}', this.checked)">
+      <span>I'm renting this from WLV</span></label>`;
+  }
+  function rentalRowHtml(r, edit){
+    return `<li class="ok rental">
+      <span class="check-mark" aria-hidden="true">R</span>
+      <div class="check-body"><div class="check-cat">${esc(gearLabel(r.cat))}</div>
+      <div class="check-name">${RENTAL_NAME}</div>
+      ${edit ? rentToggleHtml(r.cat, true) + `<div class="fine-print">WLV provides this one, so there's nothing to add or check. Untick it if you're bringing your own.</div>`
+        : `<div class="fine-print">Nothing to check: WLV provides it.</div>`}
+      </div>
+      <span class="sr-only">Renting from WLV</span>
+    </li>`;
+  }
+  async function setRental(cat, on){
+    if(!s.me) return;
+    const own = (s.me.gear || {})[cat];
+    if(on && own && !own.rental && !confirm(`You've added ${own.name}. Rent from WLV instead?`)){ render(); return; }
+    const label = gearLabel(cat).toLowerCase();
+    await saveTripGear(cat, on ? { id:'rent-' + cat, name:RENTAL_NAME, rental:true, source:'rental', categoryLabel:CATEGORIES[cat].label } : null,
+      on ? `You're renting a ${esc(label)} from WLV.` : `You're no longer renting a ${esc(label)}. Add your own below.`);
+  }
+  // Who's renting what, for the trip's staff.
+  function rentalsHtml(people){
+    const check = people.length ? gearCheck(people[0]) : null;
+    const cats = RENTABLE.filter(cat => check && check.rows.some(r => r.cat === cat));
+    const rows = cats.map(cat => ({ cat, who:people.filter(m => isRental(m, cat)) })).filter(x => x.who.length);
+    if(!rows.length) return '';
+    return `<div class="review-card rentals"><div class="review-head"><strong>Renting from WLV</strong></div>
+      <ul class="rental-list">${rows.map(x => `<li><strong>${esc(gearLabel(x.cat))}: ${x.who.length}</strong>
+        <span class="fine-print">${x.who.map(m => esc(m.name)).join(', ')}</span></li>`).join('')}</ul></div>`;
   }
 
   // ---------- Adding your gear, inside this trip ----------
@@ -1564,6 +1606,7 @@ const MyTrip = (() => {
     let html = `<h2 class="trip-h2" tabindex="-1">Gear check.</h2>
       <p class="subtext">The site checks each list against ${listWord()}. You make the call.</p>`;
     if(!people.length) return html + `<p class="exp-empty">No participants yet. Share the participant code from Home.</p>`;
+    html += rentalsHtml(people);
     html += sorted.map(m => {
       const check = gearCheck(m);
       const state = reviewState(m);
@@ -1572,6 +1615,7 @@ const MyTrip = (() => {
       const photos = photoCount(m);
       const packing = packingCount(m);
       const summary = (!added ? 'No gear added yet' : check && check.total ? `Site check: ${check.met} of ${check.total} meet the need` : `${added} items`)
+        + (RENTABLE.filter(c => isRental(m, c)).length ? ` · renting ${RENTABLE.filter(c => isRental(m, c)).length}` : '')
         + (packing.total && added ? ` · packed ${packing.done} of ${packing.total}` : '')
         + (photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : '');
       let body = '';
@@ -3125,7 +3169,7 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, dataReady, usePackingPreset, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
+    copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)), togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,

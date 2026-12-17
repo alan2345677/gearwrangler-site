@@ -102,6 +102,7 @@ Each participant adds their gear inside their expedition, in **My expedition →
 - **Add photos** of the gear and its tag (below).
 - **Packing list items** (anything else on the trip's gear list): a checklist. They tick each item off once they have it, and can also type what they're bringing or add a photo (either one ticks it off). Staff see what's ticked, typed, and photographed. The site doesn't rate these.
 - **Shop.** This opens GearWrangler's Shop set to this trip's conditions. What they pick is saved to the trip, and they're taken back to it.
+- **Rent it from WLV.** Sleeping bags, sleeping pads, backpacks, and headlamps (when the trip's list includes them) have an **I'm renting this from WLV** box. Ticked, the item counts as covered, with no photos or staff check. Unticked, they add their own and staff check it like anything else.
 
 If someone already planned gear in GearWrangler's My gear, their trip offers a one-time **Copy them to this trip**. After that, the two don't affect each other.
 
@@ -110,6 +111,8 @@ If someone already planned gear in GearWrangler's My gear, their trip offers a o
 In **Gear check**, staff open a participant and check each item, both the gear the site rates and the packing list. They mark each one **OK**, or **Needs a fix** with a note the participant sees. **Mark everything OK** does the rest in one click, and there's room for one note about the whole list. Each item's check shows who made it.
 
 The person's status follows from the items: **Verified** when every item is OK, **Changes requested** if any needs a fix, **Changed since checked** if they changed an item (or its photos) after it was checked, and otherwise **Checked 5 of 30**. Only the items they changed need another look. Shop stays on the gear GearWrangler rates; packing list items have none.
+
+Rented items aren't checked. The top of **Gear check** has a **Renting from WLV** card with how many of each item to bring and who's renting, and each person's line shows how many they're renting.
 
 ## Photos of gear and tags
 
