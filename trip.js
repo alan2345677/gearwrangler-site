@@ -1453,11 +1453,11 @@ const MyTrip = (() => {
         <div class="stat-tile" onclick="MyTrip.go('gear')"><div class="num">${verified}<span class="of"> / ${people.length}</span></div><div class="lbl">Gear verified</div></div>
         ${sectionOn('oneOnOne') ? `<div class="stat-tile" onclick="MyTrip.go('oneonone')"><div class="num">${booked}<span class="of"> / ${people.length}</span></div><div class="lbl">1-1s booked</div></div>` : ''}
       </div>
-      ${dashLinkHtml()}
       ${look.length ? `<div class="section-label">Gear to check</div>` + look.map(m => personLine(m, chip(reviewState(m)), `MyTrip.openMember('${m.id}')`)).join('') : ''}
       ${waiting.length ? `<div class="section-label">Waiting for a reply</div>` + waiting.map(m => personLine(m, `<span class="chip wait">${esc(stamp(lastThreadMessage(m.id).at))}</span>`, `MyTrip.openThread('${m.id}')`)).join('') : ''}
       ${noGear.length ? `<div class="section-label">No gear added yet</div><p class="fine-print">${esc(noGear.map(m => m.name).join(', '))}</p>` : ''}
       ${noFlights.length && sectionOn('travel') ? `<div class="section-label">No flights added yet</div><p class="fine-print">${esc(noFlights.map(m => m.name).join(', '))}. <span class="text-link" onclick="MyTrip.go('travel')">See travel</span></p>` : ''}
+      ${dashLinkHtml()}
       <div class="section-label">Invite your crew</div>
       <div class="code-box">
         <div><div class="code-label">Participant code</div><div class="code-value">${esc(s.trip.code)}</div></div>
@@ -2068,9 +2068,11 @@ const MyTrip = (() => {
   // ---------- Program dashboard: every trip you staff (every trip, for super admins) ----------
   function dashLinkHtml(){
     if(!TripData.programDashboard || previewing()) return '';
-    return `<div class="task-card" onclick="MyTrip.openDashboard()"><span class="task-icon" aria-hidden="true">▦</span>
-      <div class="task-body"><div class="task-title">Program dashboard</div><div class="task-sub">${s.admin ? 'Every trip' : 'All the trips you staff'}, at a glance.</div></div>
-      <span class="task-go" aria-hidden="true">›</span></div>`;
+    return `<div class="section-label">${s.admin ? 'Every trip' : 'All your trips'}</div>
+      <button class="dash-link" onclick="MyTrip.openDashboard()">
+        <span class="dash-link-text"><strong>Open the program dashboard</strong>
+        <span>${s.admin ? 'Every expedition' : 'Every trip you staff'}: gear, packing, flights, and rentals side by side.</span></span>
+        <span class="task-go" aria-hidden="true">›</span></button>`;
   }
   async function openDashboard(){
     s.dashBack = s.step;
