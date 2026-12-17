@@ -205,6 +205,12 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .fix-form{ flex-basis:100%; }
 .fix-form .button-row .btn{ width:auto; }
 .review-tally{ margin:14px 0 4px; font-size:14px; }
+.rent-toggle{ display:flex; align-items:center; gap:8px; margin-top:8px; font-size:14px; font-weight:600; cursor:pointer; width:fit-content; }
+.rent-toggle input{ width:20px; height:20px; margin:0; accent-color:#2F4A27; cursor:pointer; }
+.check-list li.rental .check-mark{ background:#E3E9F2; color:#2C3E5C; font-size:11px; }
+.rental-list{ list-style:none; padding:0; margin:6px 0 0; }
+.rental-list li{ padding:4px 0; }
+.rental-list .fine-print{ display:block; margin:0; }
 .preset-row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:6px 0 4px; }
 .preset-row .btn{ width:auto; margin:0; }
 .tg-typed .form-error:empty{ display:none; }
