@@ -160,6 +160,11 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .board-emails{ margin:4px 0 10px; }
 .avatar.anon{ background:#E6E3DC; color:var(--ink-soft); }
 .chip.anon-who{ background:#F3E6F7; color:#5B2A6E; }
+.dash-link{ display:flex; align-items:center; gap:12px; width:100%; text-align:left; font:inherit; color:inherit; cursor:pointer;
+  border:1.5px solid var(--line); border-radius:12px; background:var(--white); padding:14px 16px; margin:4px 0 6px; }
+.dash-link:hover{ border-color:var(--ink-soft); }
+.dash-link-text{ flex:1; display:flex; flex-direction:column; gap:2px; }
+.dash-link-text span{ font-size:13.5px; color:var(--ink-soft); }
 .stat-tile.static{ cursor:default; }
 .dash-rentals{ margin:12px 0 4px; font-size:14px; }
 .dash-trip{ border:1.5px solid var(--line); border-radius:12px; background:var(--white); padding:14px 16px; margin:10px 0; }
