@@ -1121,6 +1121,7 @@ const MyTrip = (() => {
     }
     render();
     showScreen('trip');
+    navSync();
   }
   function go(view){
     s.view = viewOn(view) ? view : 'home';
@@ -1146,6 +1147,56 @@ const MyTrip = (() => {
     else if(s.step === 'dash') el.innerHTML = dashHtml();
     else el.innerHTML = shellHtml();
     showPhotoLinks();
+    navSync();
+  }
+
+  // ---------- Browser Back and Forward (with window.Nav in index.html) ----------
+  // Each tab, conversation, and page here is a step in the browser's history.
+  const NAV_STEPS = ['in', 'trips', 'dash', 'admin', 'code', 'profile', 'signin'];
+  function navState(){
+    const st = { trip:true, step:s.step };
+    if(s.step === 'in'){
+      st.view = s.view;
+      if(s.view === 'messages'){ st.msgTab = s.msgTab; if(s.thread) st.thread = s.thread; }
+      if(s.view === 'gear' && s.open) st.open = s.open;
+    }
+    return st;
+  }
+  function navSync(){
+    if(!window.Nav || !NAV_STEPS.includes(s.step)) return;
+    const el = document.getElementById('screen-trip');
+    if(!el || !el.classList.contains('active')) return;
+    // Signing in or entering a code isn't a place to come back to: the trip takes its spot.
+    const cur = history.state || {};
+    const replace = s.step === 'in' && !!cur.trip && ['signin', 'code', 'profile'].includes(cur.step);
+    window.Nav.push(navState(), replace);
+  }
+  // Back or Forward landed on one of ours: show it, or the nearest thing that still makes sense.
+  async function restoreNav(st){
+    s.notice = ''; s.error = '';
+    s.editing = false; s.travelEdit = false; s.infoEdit = false; s.editMsg = null; s.manage = null; s.gearEdit = null; s.fixEdit = null;
+    s.previewPick = false;
+    const onTrip = () => { const el = document.getElementById('screen-trip'); return el && el.classList.contains('active'); };
+    if(st.step === 'in' && s.me){
+      s.step = 'in';
+      s.view = viewOn(st.view) ? st.view : 'home';
+      s.msgTab = st.msgTab || 'board';
+      s.thread = st.thread || null;
+      s.open = st.open || null;
+    } else if(st.step === 'dash' && s.dash){
+      s.step = 'dash';
+    } else if(st.step === 'trips' && s.myTrips && s.myTrips.length){
+      s.step = 'trips';
+    } else if(st.step === 'admin' && s.admin && s.adminTrips){
+      s.step = 'admin';
+    } else {
+      await open();
+      return;
+    }
+    updateProgress(null);
+    render();
+    if(!onTrip()) showScreen('trip');
+    window.scrollTo({ top:0 });
   }
 
   // Plain-language versions of what the server says.
@@ -1312,7 +1363,8 @@ const MyTrip = (() => {
       <header class="trip-hero${big ? ' big' : ''}${crowded ? ' crowded' : ''}" ${photo ? `style="background-image:url('${cssUrl(photo.file)}')"` : ''}>
         <div class="trip-hero-overlay"></div>
         <nav class="trip-nav">
-          <span class="trip-nav-link" onclick="goToHero()">← Handbook</span>
+          ${s.view === 'home' || s.preview ? `<span class="trip-nav-link" onclick="goToHero()">← Handbook</span>`
+            : `<span class="trip-nav-link" onclick="MyTrip.go('home')">← Trip home</span>`}
           <span class="trip-nav-right">
             <span class="trip-nav-who">${esc(s.me.name)}<span class="hide-sm"> · ${esc(ROLE_LABEL[s.me.role])}</span></span>
             ${navButtons}
@@ -3262,6 +3314,9 @@ const MyTrip = (() => {
     if(heroTab) heroTab.textContent = joined ? 'My expedition' : 'Trip code';
     const back = document.getElementById('backToTrip');
     if(back) back.style.display = joined ? '' : 'none';
+    const heroBtn = document.getElementById('heroTripBtn');
+    if(heroBtn) heroBtn.innerHTML = joined ? 'Open my expedition<span class="opt-sub">Your crew, gear check, and staff</span>'
+      : 'Log into your expedition<span class="opt-sub">Accepted? Your crew, gear check, and staff</span>';
   }
   function tabHtml(){
     return hasSession() ? `<button class="cat-tab" data-section="trip" onclick="MyTrip.open()">My expedition</button>` : '';
@@ -3333,7 +3388,7 @@ const MyTrip = (() => {
     demoAs:guard(demoAs), resetDemo, editProfile:ro(editProfile), cancelEdit, saveProfile:ro(guard(saveProfile)),
     toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
-    copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)),
+    copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)), restoreNav:guard(restoreNav),
     setBoardEmails:ro(guard(setBoardEmails)), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
