@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-18",
+ "checkedOn": "2026-12-19",
  "held": [],
  "notRead": [
   {
@@ -16,11 +16,6 @@
    "id": "klymit-static-v2",
    "name": "Klymit Static V2",
    "reason": "no price found on the page"
-  },
-  {
-   "id": "marmot-trestles-elite-eco-30",
-   "name": "Marmot Trestles Elite Eco 30",
-   "reason": "store refused the check (403)"
   },
   {
    "id": "mountainhardwear-phantom-0",
@@ -50,11 +45,6 @@
   {
    "id": "mountainhardwear-mineralking-3",
    "name": "Mountain Hardwear Mineral King 3",
-   "reason": "store refused the check (403)"
-  },
-  {
-   "id": "marmot-tungsten-4p",
-   "name": "Marmot Tungsten 4P",
    "reason": "store refused the check (403)"
   },
   {
@@ -100,11 +90,6 @@
   {
    "id": "rei-rainier",
    "name": "REI Co-op Rainier Rain Jacket",
-   "reason": "store refused the check (403)"
-  },
-  {
-   "id": "marmot-precip-eco",
-   "name": "Marmot PreCip Eco",
    "reason": "store refused the check (403)"
   },
   {
@@ -273,11 +258,6 @@
    "reason": "store shows no price"
   },
   {
-   "id": "jetboil-flash",
-   "name": "Jetboil Flash",
-   "reason": "no price found on the page"
-  },
-  {
    "id": "jetboil-stash",
    "name": "Jetboil Stash",
    "reason": "no price found on the page"
@@ -432,8 +412,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 56,
+  "not_read": 52,
   "not_tracked": 29,
-  "updated": 61
+  "updated": 65
  }
 }
