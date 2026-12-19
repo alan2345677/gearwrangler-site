@@ -432,6 +432,7 @@ const LiveTripData = (() => {
     async adminList(){ return (await run(sb().rpc('admin_list_admins'))) || []; },
     // Super admins: a trip's people, and removing one, without joining it (setup.sql).
     async adminTripPeople(tripId){ return (await run(sb().rpc('admin_trip_people', { p_trip:tripId }))) || []; },
+    async adminDeleteTrip(tripId){ await run(sb().rpc('admin_delete_trip', { p_trip:tripId })); },
     async adminRemoveMember(memberId){ await run(sb().rpc('admin_remove_member', { p_member:memberId })); },
     async adminJoin(tripId, name){ return run(sb().rpc('admin_join_trip', { p_trip:tripId, p_name:name })); },
     async adminJoinAll(name){ return run(sb().rpc('admin_join_all', { p_name:name })); },
@@ -2540,7 +2541,11 @@ const MyTrip = (() => {
       <div class="button-row">
         <button class="btn small" type="submit"${s.busy ? ' disabled' : ''}>${s.busy ? 'Saving…' : isNew ? 'Add trip' : 'Save'}</button>
         <button class="btn secondary small" type="button" onclick="MyTrip.adminCancel()">Cancel</button>
-      </div></form>`;
+      </div>
+      ${!isNew && TripData.adminDeleteTrip ? `<div class="danger-zone">
+        <p class="fine-print">Delete this trip for good: its people, gear lists, flights, 1-1s, and messages. This can't be undone.</p>
+        <button class="btn secondary small danger" type="button" onclick="MyTrip.adminDeleteTrip('${esc(t.id)}')"${s.busy ? ' disabled' : ''}>Delete trip</button>
+      </div>` : ''}</form>`;
   }
   // ---------- A trip's photo (super admins) ----------
   function photoFormHtml(t){
@@ -2807,6 +2812,31 @@ const MyTrip = (() => {
     if(!s.trip || s.trip.id !== tripId) return;
     if(list) s.trip.gearList = list; else delete s.trip.gearList;
     applyGearList();
+  }
+
+  // ---------- Deleting a trip, from Manage trips ----------
+  async function adminDeleteTrip(tripId){
+    const t = s.adminTrips.find(x => x.id === tripId);
+    if(!t || s.busy) return;
+    const name = adminExpedition(t).name;
+    const people = t.participants + t.staff;
+    const typed = prompt(`Delete ${name}?\n\nThis removes the trip and everything on it${people ? `, including its ${people} ${people === 1 ? 'person' : 'people'}` : ''}: gear lists, flights, 1-1s, and messages. It can't be undone.\n\nType DELETE to confirm.`);
+    if(typed == null) return;
+    if(typed.trim().toUpperCase() !== 'DELETE'){ s.error = 'Not deleted. Type DELETE to confirm.'; render(); return; }
+    s.busy = true; s.error = '';
+    try{ await TripData.adminDeleteTrip(tripId); }
+    finally{ s.busy = false; }
+    if(s.trip && s.trip.id === tripId){
+      s.trip = null; s.me = null; s.loaded = false;
+      writeSession(null);
+      refreshLinks(); buildTabs();
+    }
+    s.adminEdit = null; s.adminPanel = null; s.adminDraft = null;
+    s.dash = null;
+    await loadAdmin();
+    s.notice = `${esc(name)} was deleted.`;
+    render();
+    window.scrollTo({ top:0 });
   }
 
   // ---------- People, from Manage trips ----------
@@ -3442,7 +3472,7 @@ const MyTrip = (() => {
     toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
     copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)), restoreNav:guard(restoreNav),
-    setBoardEmails:ro(guard(setBoardEmails)), adminPeople:guard(adminPeople), adminRemovePerson:guard(adminRemovePerson), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
+    setBoardEmails:ro(guard(setBoardEmails)), adminPeople:guard(adminPeople), adminDeleteTrip:guard(adminDeleteTrip), adminRemovePerson:guard(adminRemovePerson), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,

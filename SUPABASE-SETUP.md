@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 192 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 194 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -180,7 +180,7 @@ A checklist for going live with a new group (for example LGST-2600):
 - **Who's on a trip:** Manage trips → the trip's **People** button. It works whether or not you've joined the trip.
 - **Remove someone from a trip:** Manage trips → **People** → **Remove** next to them. (On a trip you've joined, Crew → **Manage** → Remove also works.) Their gear, flights, 1-1, and private messages on that trip are deleted; their trip board posts stay. They can rejoin with the code, so change the codes too if they shouldn't.
 - **Delete someone's account entirely** (for example a test account): first remove them from each trip as above, then in Supabase go to **Authentication → Users**, find their email, and choose **Delete user**.
-- **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone. If it had its own photo, also delete its folder in **Storage → trip-photos**, and its folder in **Storage → gear-photos**.
+- **Delete a trip:** Manage trips → the trip's **Change codes or dates** → **Delete trip** at the bottom, then type DELETE. Its people, gear lists, flights, 1-1s, and messages are deleted with it, and it can't be undone. Photos stay in Storage: if it had its own photo, delete its folder in **Storage → trip-photos**, and its folder in **Storage → gear-photos**.
 - **Someone forgot their password:** they click "Forgot password?" on the sign-in screen.
 
 ## What the rules guarantee
@@ -199,7 +199,7 @@ These rules are enforced by the database, so nobody can get around them from the
 - Flights: you always see your own, and your trip's staff see everyone's. The rest of the crew sees yours only if you tick "Show my flights to my crew".
 - Only a trip's own staff can change its Trip info (meeting point, airport, notes), and the edit is signed with their name.
 - After 10 wrong codes in an hour, that account can't try more codes until the hour is up.
-- Only super admins can add trips, change codes, or add admins, and nobody can make themselves one. Admins don't see a trip's messages unless they join it, and when they do they're listed in its crew as WLV admin. They do see every trip's people and gear on the program dashboard.
+- Only super admins can add or delete trips, change codes, or add admins, and nobody can make themselves one. Admins don't see a trip's messages unless they join it, and when they do they're listed in its crew as WLV admin. They do see every trip's people and gear on the program dashboard.
 - Removing someone as an admin also takes them off every trip they joined as WLV admin.
 - Managing people (Crew tab → **Manage**): super admins on a trip can rename anyone, change their role, remove them, and delete any message. A trip's Venture Fellows can do the same, but only to participants and guides. Nobody can do this to themselves or make someone an admin. Removed people can rejoin with the code, starting fresh.
 - New codes need at least 8 characters, including a number, and can't match any other trip's code.
