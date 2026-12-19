@@ -24,6 +24,12 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .join-card h1.question{ font-size:26px; }
 .join-card .subtext{ margin-bottom:18px; }
 .join-card .btn{ margin-top:6px; }
+/* Sign in / Create account switch at the top of the login card */
+.auth-switch{ display:flex; gap:4px; padding:4px; margin:4px 0 18px; background:var(--paper-dim); border-radius:10px; }
+.auth-switch button{ flex:1; font:inherit; font-size:15px; font-weight:700; padding:10px 12px; border:0; border-radius:7px;
+  background:transparent; color:var(--ink-soft); cursor:pointer; }
+.auth-switch button.on{ background:var(--white); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.15); }
+.auth-switch button:not(.on):hover{ color:var(--ink); }
 .code-input{ text-transform:uppercase; letter-spacing:.06em; font-size:18px; font-weight:700; }
 .form-error{ color:#8A4B1F; font-size:13.5px; margin:-4px 0 12px; }
 .owned-select.full{ width:100%; margin-bottom:14px; }
