@@ -389,7 +389,7 @@ begin
   if (public.admin_add_trip('zz-new', 'zz new 1234', 'ZZ-NEW-STAFF-1234', '2030-03-01', '2030-03-08', 'New Trip', 'Somewhere', 'March 2030') = 'zz-new-2030') is not true then raise exception 'Check failed: %', 'admins can add a trip'; end if;
   if (public.admin_add_trip('zz-new', 'ZZ-NEW-5678', 'ZZ-NEW-STAFF-5678', '2030-09-01', null) = 'zz-new-2030-2') is not true then raise exception 'Check failed: %', 'a second trip of the same expedition gets its own id'; end if;
   perform public.admin_delete_trip('zz-new-2030-2');
-  if (not exists (select 1 from public.trips where id = 'zz-new-2030-2')) is not true then raise exception 'Check failed: %', 'super admins can delete a trip'; end if;
+  if (not exists (select 1 from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-new-2030-2')) is not true then raise exception 'Check failed: %', 'super admins can delete a trip'; end if;
   perform public.admin_update_trip('zz-check-a', 'ZZ-CHECK-A-NEW1', 'ZZ-CHECK-A-STAFF-NEW1', '2030-01-02', '2030-01-09');
   if ((select x->'fallback'->>'name' from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a') = 'Check A') is not true then raise exception 'Check failed: %', 'changing codes leaves the name alone'; end if;
 
