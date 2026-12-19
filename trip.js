@@ -2444,10 +2444,13 @@ const MyTrip = (() => {
     const codeField = (id, label, value, staff) => `
       <label class="plan-label" for="${id}">${label}</label>
       <div class="code-field">
-        <input id="${id}" class="search-box code-input" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(value || '')}">
+        <input id="${id}" class="search-box code-input" maxlength="40" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="characters" spellcheck="false" value="${esc(value || '')}">
         <button class="btn secondary small" type="button" onclick="MyTrip.adminNewCode(${staff})">New</button>
       </div>`;
-    return `<form class="${isNew ? 'edit-card ' : ''}admin-form" onsubmit="event.preventDefault(); MyTrip.adminSave();" oninput="MyTrip.readDraft(event)" novalidate>
+    // autocomplete off, and field ids and labels that don't look like a person's name or address:
+    // browsers and password managers were filling the admin's own name into the trip's name.
+    const noFill = 'autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"';
+    return `<form class="${isNew ? 'edit-card ' : ''}admin-form" autocomplete="off" onsubmit="event.preventDefault(); MyTrip.adminSave();" oninput="MyTrip.readDraft(event)" novalidate>
       ${isNew ? `<div class="person-name">New trip</div>
         <label class="plan-label" for="admExp">Expedition</label>
         <select id="admExp" class="owned-select full" onchange="MyTrip.adminPickExpedition()">
@@ -2457,10 +2460,10 @@ const MyTrip = (() => {
         </select>
         ${!expeditionList ? `<p class="fine-print">${expeditionLoadFailed ? "Couldn't load the expedition list. You can still type a trip in." : 'Loading the expedition list…'}</p>` : ''}` : ''}
       ${custom ? `
-        <label class="plan-label" for="admName">Trip name</label>
-        <input id="admName" class="search-box" maxlength="120" placeholder="Spring Break: Grand Canyon" value="${esc(d.name || '')}" onchange="MyTrip.adminNameChanged()">
-        <label class="plan-label" for="admLocation">Location <span class="optional">(optional)</span></label>
-        <input id="admLocation" class="search-box" maxlength="120" placeholder="Arizona, USA" value="${esc(d.location || '')}">` : ''}
+        <label class="plan-label" for="admTripTitle">Trip title</label>
+        <input id="admTripTitle" name="wlv-trip-title" class="search-box" maxlength="120" ${noFill} spellcheck="false" placeholder="LGST-2600 Harpers Ferry" value="${esc(d.name || '')}" onchange="MyTrip.adminNameChanged()">
+        <label class="plan-label" for="admTripWhere">Where <span class="optional">(optional)</span></label>
+        <input id="admTripWhere" name="wlv-trip-where" class="search-box" maxlength="120" ${noFill} placeholder="Harpers Ferry, West Virginia" value="${esc(d.location || '')}">` : ''}
       <div class="admin-dates">
         <div><label class="plan-label" for="admStarts">First day</label>
           <input id="admStarts" class="search-box" type="date" value="${esc(d.starts || '')}"></div>
@@ -2778,7 +2781,7 @@ const MyTrip = (() => {
     const d = s.adminDraft || (s.adminDraft = {});
     const read = (id, key) => { const el = document.getElementById(id); if(el) d[key] = el.value.trim(); };
     read('admExp', 'expeditionId'); read('admStarts', 'starts'); read('admEnds', 'ends');
-    read('admCode', 'code'); read('admStaffCode', 'staffCode'); read('admName', 'name'); read('admLocation', 'location');
+    read('admCode', 'code'); read('admStaffCode', 'staffCode'); read('admTripTitle', 'name'); read('admTripWhere', 'location');
     // Once someone types their own code, stop replacing it automatically.
     if(ev && ev.target && (ev.target.id === 'admCode' || ev.target.id === 'admStaffCode')) d.autoCodes = false;
     return d;
@@ -2814,7 +2817,7 @@ const MyTrip = (() => {
       if(exp && exp.endsBy) d.ends = exp.endsBy;
     }
     render();
-    const el = document.getElementById(d.expeditionId === CUSTOM ? 'admName' : 'admStarts');
+    const el = document.getElementById(d.expeditionId === CUSTOM ? 'admTripTitle' : 'admStarts');
     if(el && d.expeditionId) el.focus();
   }
   // A typed-in trip got its name: make the codes match it, unless they were typed by hand.
