@@ -839,6 +839,16 @@ begin
   delete from public.members where id = tgt.id;
 end $$;
 
+-- Super admins, from Manage trips: delete a trip for good. Its people, gear lists, flights,
+-- 1-1s, and messages go with it. Photos in Storage stay (see SUPABASE-SETUP.md).
+create or replace function public.admin_delete_trip(p_trip text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.admin_only();
+  delete from public.trips where id = p_trip;
+  if not found then raise exception 'That trip no longer exists.'; end if;
+end $$;
+
 -- Super admins, from Manage trips: everyone on a trip, whether or not you've joined it.
 create or replace function public.admin_trip_people(p_trip text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -1154,7 +1164,7 @@ revoke execute on function
   public.set_trip_features(text, jsonb),
   public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
   public.set_board_emails(text, boolean), public.board_email_batch(uuid), public.program_dashboard(),
-  public.admin_trip_people(text), public.admin_remove_member(uuid)
+  public.admin_trip_people(text), public.admin_remove_member(uuid), public.admin_delete_trip(text)
   from public, anon, authenticated;
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
@@ -1170,7 +1180,7 @@ grant execute on function
   public.set_trip_features(text, jsonb),
   public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
   public.set_board_emails(text, boolean), public.program_dashboard(),
-  public.admin_trip_people(text), public.admin_remove_member(uuid)
+  public.admin_trip_people(text), public.admin_remove_member(uuid), public.admin_delete_trip(text)
   to authenticated;
 grant execute on function public.board_email_batch(uuid) to service_role;
 
