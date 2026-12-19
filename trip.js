@@ -1251,21 +1251,24 @@ const MyTrip = (() => {
   function authHtml(){
     const mode = s.authMode;
     const title = { signin:'Log into your expedition.', signup:'Create your account.', reset:'Reset your password.', newpassword:'Pick a new password.' }[mode];
-    const sub = { signin:"Accepted to an expedition? Sign in, then enter your trip code.",
+    const sub = { signin:"First time here? Choose Create account above. Your trip code comes next.",
       signup:'Any email works. Your trip code comes next.', reset:"We'll email you a link to pick a new one.",
       newpassword:'At least 8 characters.' }[mode];
     const button = { signin:'Sign in', signup:'Create account', reset:'Email me a link', newpassword:'Save password' }[mode];
     const askEmail = mode !== 'newpassword';
     const askPassword = mode !== 'reset';
     const links = {
-      signin:`New here? <span class="text-link" onclick="MyTrip.authMode('signup')">Create an account</span> · <span class="text-link" onclick="MyTrip.authMode('reset')">Forgot password?</span>`,
-      signup:`Have an account? <span class="text-link" onclick="MyTrip.authMode('signin')">Sign in</span>`,
+      signin:`<span class="text-link" onclick="MyTrip.authMode('reset')">Forgot password?</span>`,
+      signup:'',
       reset:`<span class="text-link" onclick="MyTrip.authMode('signin')">Back to sign in</span>`,
       newpassword:''
     }[mode];
     return `<div class="trip-shell"><div class="join-stage"><div class="join-card">
       <span class="back-link" onclick="goToHero()">← Handbook</span>
-      <div class="eyebrow">Handbook</div>
+      ${mode === 'signin' || mode === 'signup' ? `<div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
+        <button type="button" role="tab" aria-selected="${mode === 'signin'}" class="${mode === 'signin' ? 'on' : ''}" onclick="MyTrip.authMode('signin')">Sign in</button>
+        <button type="button" role="tab" aria-selected="${mode === 'signup'}" class="${mode === 'signup' ? 'on' : ''}" onclick="MyTrip.authMode('signup')">Create account</button>
+      </div>` : '<div class="eyebrow">Handbook</div>'}
       <h1 class="question">${title}</h1>
       <p class="subtext">${sub}</p>
       ${s.notice ? `<div class="trip-notice" role="status">${s.notice}</div>` : ''}
