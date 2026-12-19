@@ -13,7 +13,7 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 
 /* Join: code and profile */
 .join-stage{
-  position:relative; min-height:calc(100vh - 36px); display:flex; align-items:center; justify-content:center;
+  position:relative; min-height:100vh; min-height:100dvh; display:flex; align-items:center; justify-content:center;
   padding:40px 16px; background:#232B24 url('photos/login.jpg') center 65%/cover no-repeat;
 }
 /* Darken the photo a little so the card stands out. */
