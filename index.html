@@ -469,6 +469,11 @@
   input[type=range]:focus-visible{ outline:3px solid var(--moss); }
   [tabindex="-1"]:focus{ outline:none; }
 
+  /* The expedition finder is switched off (see SHOW_EXPEDITION_FINDER). */
+  .no-finder .finder-only{ display:none !important; }
+  .no-finder .hero-choice-btn{ flex:0 1 340px; }
+  body:not(.no-finder) .no-finder-only{ display:none !important; }
+
   @media(max-width:700px){
     .cat-tabs{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; padding-right:18px;
       -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
@@ -478,7 +483,7 @@
   }
 </style>
 </head>
-<body>
+<body class="no-finder">
 <div id="app">
 
   <!-- HERO LANDING -->
@@ -493,10 +498,10 @@
       </nav>
       <div class="hero-content">
         <h1>Your Wharton expedition, start to finish.</h1>
-        <p id="heroSub">Run your trip with your crew, or choose a trip and the gear for it.</p>
+        <p id="heroSub"><span class="finder-only">Run your trip with your crew, or choose a trip and the gear for it.</span><span class="no-finder-only">Meet your crew, get your gear checked, and run your trip with your staff.</span></p>
         <div class="hero-choice-row" id="heroChoiceRow">
           <button class="hero-choice-btn primary" id="heroTripBtn" onclick="MyTrip.open()">Log into your expedition<span class="opt-sub">Accepted? Your crew, gear check, and staff</span></button>
-          <button class="hero-choice-btn" onclick="openExpeditionFinder(true)">Choose an expedition<span class="opt-sub">GearWrangler finds your trip and gear</span></button>
+          <button class="hero-choice-btn finder-only" onclick="openExpeditionFinder(true)">Choose an expedition<span class="opt-sub">GearWrangler finds your trip and gear</span></button>
         </div>
       </div>
     </div>
@@ -509,7 +514,7 @@
           <p>Accepted? Sign in and enter your trip code. Meet your crew, get your gear checked, message your staff, and book your 1-1.</p>
         </div>
 
-        <div class="tool-section">
+        <div class="tool-section finder-only">
           <div class="tool-label">Choose an expedition</div>
           <p>GearWrangler ranks Wharton expeditions by what you like, checks the gear you own, and finds the best value for what's missing.</p>
         </div>
@@ -1690,10 +1695,15 @@ let state = {
 // NAVIGATION
 // =====================================================================
 
+// The expedition finder ("Choose an expedition": GearWrangler picks a trip from what you like).
+// Hidden for now; its code is all still here. To bring it back, set this to true and remove
+// class="no-finder" from <body>.
+const SHOW_EXPEDITION_FINDER = false;
+
 function buildTabs(){
   const el = document.getElementById('sectionTabs');
   const count = Object.values(kitState).filter(Boolean).length;
-  el.innerHTML = `<button class="cat-tab" data-section="trips" onclick="openExpeditionFinder()">Trips</button>`
+  el.innerHTML = (SHOW_EXPEDITION_FINDER ? `<button class="cat-tab" data-section="trips" onclick="openExpeditionFinder()">Trips</button>` : '')
     + `<button class="cat-tab" data-section="mygear" onclick="openMySetup()">My gear (<span id="kitTabCount">${count}</span>)</button>`
     + `<button class="cat-tab" data-section="shop" onclick="openShop()">Shop</button>`
     + MyTrip.tabHtml();
@@ -1774,7 +1784,7 @@ window.addEventListener('popstate', e => {
     else if(st && st.screen === 'results') goToResults();
     else if(st && st.screen === 'mysetup') openMySetup();
     else if(st && st.screen === 'shop') openShop();
-    else if(st && st.screen === 'expeditions') openExpeditionFinder(false);
+    else if(st && st.screen === 'expeditions' && SHOW_EXPEDITION_FINDER) openExpeditionFinder(false);
     else goToHero();
   } catch(err){ console.error(err); goToHero(); }
   finally { Nav.restoring = false; }
