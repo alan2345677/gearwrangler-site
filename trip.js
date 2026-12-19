@@ -3398,8 +3398,7 @@ const MyTrip = (() => {
     const back = document.getElementById('backToTrip');
     if(back) back.style.display = joined ? '' : 'none';
     const heroBtn = document.getElementById('heroTripBtn');
-    if(heroBtn) heroBtn.innerHTML = joined ? 'Open my expedition<span class="opt-sub">Your crew, gear check, and staff</span>'
-      : 'Log into your expedition<span class="opt-sub">Accepted? Your crew, gear check, and staff</span>';
+    if(heroBtn) heroBtn.textContent = joined ? 'Open my trip' : 'Log into your trip';
   }
   function tabHtml(){
     return hasSession() ? `<button class="cat-tab" data-section="trip" onclick="MyTrip.open()">My expedition</button>` : '';

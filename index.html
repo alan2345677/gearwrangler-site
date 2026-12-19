@@ -471,7 +471,9 @@
 
   /* The expedition finder is switched off (see SHOW_EXPEDITION_FINDER). */
   .no-finder .finder-only{ display:none !important; }
-  .no-finder .hero-choice-btn{ flex:0 1 340px; }
+  .no-finder .hero-choice-btn{ flex:0 1 auto; min-width:0; padding:15px 28px; }
+  /* Just the landing photo and its one button: no explainer or footer under it. */
+  .no-finder.hero-mode .site-footer{ display:none; }
   body:not(.no-finder) .no-finder-only{ display:none !important; }
 
   @media(max-width:700px){
@@ -498,14 +500,14 @@
       </nav>
       <div class="hero-content">
         <h1>Your Wharton expedition, start to finish.</h1>
-        <p id="heroSub"><span class="finder-only">Run your trip with your crew, or choose a trip and the gear for it.</span><span class="no-finder-only">Log into your trip, get your gear checked, and manage logistics.</span></p>
+        <p id="heroSub"><span class="finder-only">Run your trip with your crew, or choose a trip and the gear for it.</span><span class="no-finder-only">Get your gear checked and manage trip logistics.</span></p>
         <div class="hero-choice-row" id="heroChoiceRow">
-          <button class="hero-choice-btn primary" id="heroTripBtn" onclick="MyTrip.open()">Log into your expedition<span class="opt-sub">Accepted? Your crew, gear check, and staff</span></button>
+          <button class="hero-choice-btn primary" id="heroTripBtn" onclick="MyTrip.open()">Log into your trip</button>
           <button class="hero-choice-btn finder-only" onclick="openExpeditionFinder(true)">Choose an expedition<span class="opt-sub">GearWrangler finds your trip and gear</span></button>
         </div>
       </div>
     </div>
-    <div class="hero-explain">
+    <div class="hero-explain finder-only">
       <div class="hero-explain-inner">
         <h2>One handbook for every expedition</h2>
 
