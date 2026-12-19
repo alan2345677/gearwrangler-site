@@ -839,6 +839,32 @@ begin
   delete from public.members where id = tgt.id;
 end $$;
 
+-- Super admins, from Manage trips: everyone on a trip, whether or not you've joined it.
+create or replace function public.admin_trip_people(p_trip text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.admin_only();
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', m.id, 'name', m.name, 'role', m.role, 'about', m.about, 'joinedAt', m.joined_at,
+      'you', m.user_id = auth.uid(), 'gearItems', (select count(*) from jsonb_object_keys(coalesce(m.gear, '{}'::jsonb))))
+    order by m.role <> 'participant', m.joined_at)
+    from public.members m where m.trip_id = p_trip), '[]'::jsonb);
+end $$;
+
+-- Super admins, from Manage trips: remove anyone from a trip but yourself (leave with Leave instead).
+-- Same as Remove in the Crew tab: their gear, flights, 1-1, and private thread go with them,
+-- their trip-board posts stay, and they can rejoin with the code.
+create or replace function public.admin_remove_member(p_member uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare tgt public.members;
+begin
+  perform public.admin_only();
+  select * into tgt from public.members where id = p_member;
+  if tgt.id is null then raise exception 'That person is no longer on this trip.'; end if;
+  if tgt.user_id = auth.uid() then raise exception 'You can''t remove yourself. Use Leave instead.'; end if;
+  delete from public.members where id = tgt.id;
+end $$;
+
 -- Change someone's name, "about", or role. Leave a field empty (null) to keep it.
 create or replace function public.manage_update_member(
   p_member uuid, p_name text default null, p_about text default null, p_role text default null
@@ -1127,7 +1153,8 @@ revoke execute on function
   public.clean_gear_list(jsonb), public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
   public.set_trip_features(text, jsonb),
   public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
-  public.set_board_emails(text, boolean), public.board_email_batch(uuid), public.program_dashboard()
+  public.set_board_emails(text, boolean), public.board_email_batch(uuid), public.program_dashboard(),
+  public.admin_trip_people(text), public.admin_remove_member(uuid)
   from public, anon, authenticated;
 grant execute on function
   public.my_member_id(text), public.is_staff(text), public.find_trip_code(text),
@@ -1142,7 +1169,8 @@ grant execute on function
   public.admin_set_gear_list(text, jsonb), public.admin_set_trip_photo(text, text, text),
   public.set_trip_features(text, jsonb),
   public.post_anonymously(text, text), public.my_anon_post(uuid, text), public.board_extras(text),
-  public.set_board_emails(text, boolean), public.program_dashboard()
+  public.set_board_emails(text, boolean), public.program_dashboard(),
+  public.admin_trip_people(text), public.admin_remove_member(uuid)
   to authenticated;
 grant execute on function public.board_email_batch(uuid) to service_role;
 

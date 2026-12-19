@@ -430,6 +430,9 @@ const LiveTripData = (() => {
         p_dates:t.when == null ? null : t.when }));
     },
     async adminList(){ return (await run(sb().rpc('admin_list_admins'))) || []; },
+    // Super admins: a trip's people, and removing one, without joining it (setup.sql).
+    async adminTripPeople(tripId){ return (await run(sb().rpc('admin_trip_people', { p_trip:tripId }))) || []; },
+    async adminRemoveMember(memberId){ await run(sb().rpc('admin_remove_member', { p_member:memberId })); },
     async adminJoin(tripId, name){ return run(sb().rpc('admin_join_trip', { p_trip:tripId, p_name:name })); },
     async adminJoinAll(name){ return run(sb().rpc('admin_join_all', { p_name:name })); },
     async adminLeave(tripId){ await run(sb().rpc('admin_leave_trip', { p_trip:tripId })); },
@@ -1148,6 +1151,13 @@ const MyTrip = (() => {
     else el.innerHTML = shellHtml();
     showPhotoLinks();
     navSync();
+    keepTabInView();
+  }
+  // Phones: the tab row scrolls sideways; keep the open tab visible (without moving the page).
+  function keepTabInView(){
+    const bar = document.querySelector('.trip-tabs'), tab = bar && bar.querySelector('.trip-tab.active');
+    if(!tab || bar.scrollWidth <= bar.clientWidth) return;
+    bar.scrollLeft = Math.max(0, tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2);
   }
 
   // ---------- Browser Back and Forward (with window.Nav in index.html) ----------
@@ -1786,10 +1796,11 @@ const MyTrip = (() => {
       <div class="msg-body"><div class="msg-head"><strong>${anon ? 'Anonymous' : esc(m.authorName)}</strong>${staff ? ` <span class="chip wait">${esc(ROLE_LABEL[m.authorRole])}</span>` : ''}${anon && mine ? ` <span class="chip wait">You</span>` : ''}${who ? ' ' + who : ''} <span class="msg-time">${esc(stamp(m.at))}${m.editedAt ? ' · edited' : ''}</span></div>
       ${body}</div></div>`;
   }
-  function composerHtml(id, placeholder, action){
+  function composerHtml(id, placeholder, action, extra){
     return `<div class="composer">
       <label class="sr-only" for="${id}">Message</label>
       <textarea id="${id}" class="trip-textarea" maxlength="2000" placeholder="${esc(placeholder)}"></textarea>
+      ${extra || ''}
       <button class="btn small" onclick="${action}">Send</button></div>`;
   }
   function messagesHtml(staff){
@@ -1802,10 +1813,9 @@ const MyTrip = (() => {
       html += `<p class="fine-print">Everyone on the trip sees these.</p>`;
       if(TripData.setBoardEmails && !previewing()) html += `<label class="rent-toggle board-emails"><input type="checkbox"${s.me.boardEmails !== false ? ' checked' : ''} onchange="MyTrip.setBoardEmails(this.checked)"> Email me when someone posts here</label>`;
       html += board.length ? board.map(messageHtml).join('') : `<p class="exp-empty">No posts yet.</p>`;
-      html += composerHtml('boardText', 'Write to the whole trip…', "MyTrip.post('board')");
-      if(s.me.role === 'participant') html += `<label class="rent-toggle anon-toggle"><input type="checkbox" id="boardAnon"> Post anonymously</label>
-        <p class="fine-print anon-help">Your name is hidden from everyone on the trip, staff included. WLV's super admins can still see who posted.</p>`;
-      return html;
+      const anon = s.me.role === 'participant' ? `<label class="rent-toggle anon-toggle"><input type="checkbox" id="boardAnon"> Post anonymously</label>
+        <p class="fine-print anon-help">Your name is hidden from everyone on the trip, staff included. WLV's super admins can still see who posted.</p>` : '';
+      return html + composerHtml('boardText', 'Write to the whole trip…', "MyTrip.post('board')", anon);
     }
     if(!staff){
       const thread = s.messages.filter(m => m.thread === s.me.id);
@@ -2184,14 +2194,14 @@ const MyTrip = (() => {
         </div>
         ${rentTotals.length ? `<div class="dash-rentals"><strong>Renting from WLV, upcoming trips:</strong> ${rentTotals.map(([c, k]) => `${esc(gearLabel(c))} ${k}`).join(' · ')}</div>` : ''}
         <div class="section-label">Upcoming · ${current.length}</div>
-        ${current.map(dashTripHtml).join('') || `<p class="fine-print">None.</p>`}
-        ${past.length ? `<div class="section-label">Ended · ${past.length}</div>` + past.map(dashTripHtml).join('') : ''}`;
+        ${current.length ? `<div class="dash-list">${current.map(dashTripHtml).join('')}</div>` : `<p class="fine-print">None.</p>`}
+        ${past.length ? `<div class="section-label">Ended · ${past.length}</div><div class="dash-list">${past.map(dashTripHtml).join('')}</div>` : ''}`;
     return `<div class="trip-shell">
       <nav class="admin-bar">
         <span class="trip-nav-link" onclick="MyTrip.closeDashboard()">← Back</span>
         <span class="trip-nav-right"><button class="trip-signout" onclick="MyTrip.signOut()">Sign out</button></span>
       </nav>
-      <main class="trip-inner dash">
+      <main class="trip-inner dash wide">
         <div class="eyebrow">${s.admin ? 'Every trip' : 'Trips you staff'}</div>
         <h1 class="trip-h2" tabindex="-1">Program dashboard.</h1>
         <p class="subtext">Where each crew stands on gear, packing, flights, and 1-1s.</p>
@@ -2461,7 +2471,7 @@ const MyTrip = (() => {
         <div class="person-sub">${t.gearList ? 'Own gear list' : estimateFor(t.expeditionId) ? 'Gear: site estimate' : 'No gear list yet'}${t.photo ? ' · Own photo' : ''}${SECTIONS.filter(([key]) => !sectionOn(key, t)).map(([, label]) => ' · ' + label + ' off').join('')}</div></div>
         ${photo ? `<img class="admin-thumb" src="${esc(photo.file)}" alt="" loading="lazy">` : ''}</div>`;
     if(s.adminEdit === t.id){
-      const panel = s.adminPanel === 'photo' ? photoFormHtml(t) : s.adminPanel === 'gear' ? gearFormHtml(t)
+      const panel = s.adminPanel === 'people' ? peoplePanelHtml(t) : s.adminPanel === 'photo' ? photoFormHtml(t) : s.adminPanel === 'gear' ? gearFormHtml(t)
         : s.adminPanel === 'sections' ? `<div class="admin-form"><div class="person-name">Sections</div>${sectionsFormHtml(t, 'MyTrip.adminSaveSections()')}
             <div class="button-row"><button class="btn secondary small" onclick="MyTrip.adminCancel()">Cancel</button></div></div>`
         : tripFormHtml(t);
@@ -2479,6 +2489,7 @@ const MyTrip = (() => {
         <button class="btn secondary small" onclick="MyTrip.adminEdit('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Change codes or dates</button>
         <button class="btn secondary small" onclick="MyTrip.adminPhoto('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Photo</button>
         <button class="btn secondary small" onclick="MyTrip.adminGear('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Gear list</button>
+        ${TripData.adminTripPeople ? `<button class="btn secondary small" onclick="MyTrip.adminPeople('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>People</button>` : ''}
         <button class="btn secondary small" onclick="MyTrip.adminSections('${esc(t.id)}')"${s.adminEdit ? ' disabled' : ''}>Sections</button>
         <button class="btn secondary small" onclick="MyTrip.copy('${esc(inviteLink(t.code))}', 'Invite link copied.')">Copy invite link</button>
       </div>
@@ -2796,6 +2807,48 @@ const MyTrip = (() => {
     if(!s.trip || s.trip.id !== tripId) return;
     if(list) s.trip.gearList = list; else delete s.trip.gearList;
     applyGearList();
+  }
+
+  // ---------- People, from Manage trips ----------
+  // Everyone on a trip, with Remove, whether or not you've joined it.
+  function peoplePanelHtml(t){
+    const list = s.adminPeople;
+    const rows = !list ? `<p class="fine-print">Loading…</p>`
+      : !list.length ? `<p class="fine-print">Nobody has joined yet.</p>`
+      : list.map(p => `<div class="person">
+          <span class="avatar${p.role !== 'participant' ? ' staff' : ''}" aria-hidden="true">${esc(initials(p.name))}</span>
+          <div class="person-body"><div class="person-name">${esc(p.name)}${p.you ? ' <span class="you">(you)</span>' : ''}</div>
+            <div class="person-sub">${esc(ROLE_LABEL[p.role] || p.role)}${p.about ? ' · ' + esc(p.about) : ''} · joined ${esc(dayText(String(p.joinedAt).slice(0, 10)))}${p.gearItems ? ` · ${p.gearItems} gear item${p.gearItems === 1 ? '' : 's'}` : ''}</div></div>
+          ${p.you ? '' : `<button class="btn secondary small danger" onclick="MyTrip.adminRemovePerson('${esc(p.id)}')"${s.busy ? ' disabled' : ''}>Remove</button>`}
+        </div>`).join('');
+    return `<div class="admin-form"><div class="person-name">People · ${list ? list.length : '…'}</div>
+      <p class="fine-print">Removing someone deletes their gear, flights, 1-1, and private messages on this trip. Their trip board posts stay. They can rejoin with the code, so change the codes too if they shouldn't.</p>
+      ${s.error ? `<p class="form-error" role="alert">${esc(s.error)}</p>` : ''}
+      ${rows}
+      <div class="button-row"><button class="btn secondary small" onclick="MyTrip.adminCancel()">Done</button></div></div>`;
+  }
+  async function adminPeople(id){
+    if(!s.adminTrips.some(t => t.id === id)) return;
+    s.error = ''; s.notice = '';
+    s.adminEdit = id; s.adminPanel = 'people'; s.adminPeople = null;
+    render();
+    try{ s.adminPeople = await TripData.adminTripPeople(id); }
+    catch(e){ s.adminPeople = []; throw e; }
+    render();
+  }
+  async function adminRemovePerson(memberId){
+    const p = (s.adminPeople || []).find(x => x.id === memberId);
+    if(!p || s.busy) return;
+    const t = s.adminTrips.find(x => x.id === s.adminEdit);
+    if(!confirm(`Remove ${p.name} from ${t ? adminExpedition(t).name : 'this trip'}? Their gear, flights, 1-1, and private messages here are deleted. This can't be undone.`)) return;
+    s.busy = true; s.error = '';
+    try{ await TripData.adminRemoveMember(memberId); }
+    finally{ s.busy = false; }
+    s.adminPeople = await TripData.adminTripPeople(s.adminEdit);
+    s.adminTrips = await TripData.adminTrips();
+    if(s.trip && t && s.trip.id === t.id && s.members) s.members = s.members.filter(m => m.id !== memberId);
+    s.notice = `${esc(p.name)} was removed.`;
+    render();
   }
 
   // ---------- Sections, from Manage trips ----------
@@ -3389,7 +3442,7 @@ const MyTrip = (() => {
     toggle, openMember, checkItem:ro(guard(checkItem)), openFix, saveFix:ro(guard(saveFix)), markAllOk:ro(guard(markAllOk)), saveReviewNote:ro(guard(saveReviewNote)), msgTab, openThread, post:ro(guard(post)), demoBooking:ro(demoBooking),
     saveBooking:ro(guard(saveBooking)), clearBooking:ro(guard(clearBooking)), saveBookingLink:ro(guard(saveBookingLink)),
     copy, dataReady, usePackingPreset, setRental:ro(guard(setRental)), restoreNav:guard(restoreNav),
-    setBoardEmails:ro(guard(setBoardEmails)), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
+    setBoardEmails:ro(guard(setBoardEmails)), adminPeople:guard(adminPeople), adminRemovePerson:guard(adminRemovePerson), openDashboard:guard(openDashboard), closeDashboard, togglePacked:ro(togglePacked), savePacked:ro(guard(savePacked)), removePacked:ro(guard(removePacked)),
     editTripGear, tripGearSearch, shopTripGear,
     pickTripGear:ro(guard(pickTripGear)), saveTypedGear:ro(guard(saveTypedGear)), removeTripGear:ro(guard(removeTripGear)),
     useShopItem:guard(useShopItem), copyKit:ro(guard(copyKit)), refreshLinks, tabHtml, hasSession,

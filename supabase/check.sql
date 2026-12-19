@@ -18,13 +18,15 @@ declare
   u_b   uuid := gen_random_uuid();
   u_adm uuid := gen_random_uuid();
   u_g   uuid := gen_random_uuid();
+  u_t   uuid := gen_random_uuid();  -- a test participant that super admins remove
   m_vf uuid; m_p1 uuid; m_p2 uuid; m_b uuid; m_adm uuid; m_g uuid; m_adm_a uuid; m_p2_new uuid;
   j jsonb; n int; ok boolean; i int; msg_id uuid; anon_id uuid;
 begin
   -- Setup, as the dashboard would.
   insert into auth.users (id, email) values
     (u_vf,  'zz-vf@check.invalid'),  (u_p1, 'zz-p1@check.invalid'), (u_p2, 'zz-p2@check.invalid'),
-    (u_out, 'zz-out@check.invalid'), (u_b,  'zz-b@check.invalid'), (u_adm, 'zz-adm@check.invalid');
+    (u_out, 'zz-out@check.invalid'), (u_b,  'zz-b@check.invalid'), (u_adm, 'zz-adm@check.invalid'),
+    (u_t,   'zz-t@check.invalid');
   insert into public.trips (id, expedition_id, code, staff_code, starts, name) values
     ('zz-check-a', 'zz-a', 'zz check a', 'zz check a staff', '2030-01-01', 'Check A'),
     ('zz-check-b', 'zz-b', 'ZZ-CHECK-B', 'ZZ-CHECK-B-STAFF', '2030-02-01', 'Check B');
@@ -328,6 +330,25 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
   if (public.is_admin()) is not true then raise exception 'Check failed: %', 'an admin is an admin'; end if;
+  -- Removing people from Manage trips, without joining the trip.
+  perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
+  insert into public.members (trip_id, user_id, name, role) values ('zz-check-b', u_t, 'Test Case', 'participant');
+  perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
+  if ((select count(*) from jsonb_array_elements(public.admin_trip_people('zz-check-b')) x where x->>'name' = 'Test Case') = 1) is not true then raise exception 'Check failed: %', 'super admins see a trip''s people in Manage trips'; end if;
+  perform public.admin_remove_member((select (x->>'id')::uuid from jsonb_array_elements(public.admin_trip_people('zz-check-b')) x where x->>'name' = 'Test Case' limit 1));
+  if ((select count(*) from jsonb_array_elements(public.admin_trip_people('zz-check-b')) x where x->>'name' = 'Test Case') = 0) is not true then raise exception 'Check failed: %', 'super admins can remove someone without joining the trip'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_vf)::text, true), set_config('role', 'authenticated', true);
+  begin
+    perform public.admin_trip_people('zz-check-a'); ok := false;
+  exception when others then ok := sqlerrm like '%super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'only super admins list people from Manage trips'; end if;
+  begin
+    perform public.admin_remove_member(m_p2); ok := false;
+  exception when others then ok := sqlerrm like '%super admins%';
+  end;
+  if (ok) is not true then raise exception 'Check failed: %', 'only super admins remove people from Manage trips'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_adm)::text, true), set_config('role', 'authenticated', true);
   if ((select count(*) from jsonb_array_elements(public.program_dashboard()) x where x->'trip'->>'id' in ('zz-check-a', 'zz-check-b')) = 2) is not true then raise exception 'Check failed: %', 'super admins see every trip on the dashboard'; end if;
   if (jsonb_typeof(public.board_extras('zz-check-a')->'authors') is null) is not true then raise exception 'Check failed: %', 'admins who haven''t joined don''t see the board'; end if;
   select x into j from jsonb_array_elements(public.admin_trips()) x where x->>'id' = 'zz-check-a';
@@ -679,7 +700,7 @@ begin
   -- Clean up.
   perform set_config('request.jwt.claims', '', true), set_config('role', 'postgres', true);
   delete from public.trips where id in ('zz-check-a', 'zz-check-b', 'zz-new-2030', 'zz-new-2030-2', 'custom-zz-custom-trek-2030');
-  delete from auth.users where id in (u_vf, u_p1, u_p2, u_out, u_b, u_adm, u_g);
+  delete from auth.users where id in (u_vf, u_p1, u_p2, u_out, u_b, u_adm, u_g, u_t);
 end $$;
 
 select 'All checks passed' as result;

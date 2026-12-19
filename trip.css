@@ -62,7 +62,7 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
   .trip-hero.crowded .trip-signout{ padding:6px 10px; }
   .trip-hero.crowded:not(.big) .trip-hero-content{ padding-top:96px; }
 }
-.trip-hero-content{ position:relative; z-index:1; width:100%; max-width:640px; margin:0 auto; padding:72px 18px 26px; }
+.trip-hero-content{ position:relative; z-index:1; width:100%; max-width:var(--col); margin:0 auto; padding:72px var(--gutter) 26px; }
 .trip-eyebrow{ font-size:12.5px; font-weight:700; color:rgba(255,255,255,.8); margin-bottom:4px; }
 .trip-hero h1{ color:var(--white); font-size:26px; line-height:1.1; margin-bottom:6px; }
 .trip-hero.big h1{ font-size:42px; line-height:1.05; }
@@ -92,9 +92,22 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
   display:inline-block; min-width:18px; padding:0 5px; border-radius:9px; background:#8A4B1F; color:var(--white);
   font-size:11px; line-height:18px; text-align:center; margin-left:2px;
 }
-@media(max-width:480px){ .trip-tabs{ justify-content:flex-start; } .trip-tab{ padding:14px 11px 11px; } }
+/* Phones: the tabs scroll sideways. Fade the edges so it's clear there's more. */
+@media(max-width:600px){
+  .trip-tabs{ justify-content:flex-start; padding:0 10px;
+    -webkit-mask-image:linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+            mask-image:linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%); }
+  .trip-tab{ padding:14px 10px 11px; font-size:13.5px; }
+}
 
-.trip-inner{ max-width:600px; margin:0 auto; padding:24px 18px 60px; }
+:root{ --col:760px; --gutter:20px; }
+@media(max-width:480px){ :root{ --gutter:16px; } }
+/* The hero text and the page under it share one column, so their left edges line up. */
+.trip-inner{ max-width:var(--col); margin:0 auto; padding:24px var(--gutter) 60px; }
+/* Long names, links, and gear names wrap instead of pushing the page sideways. */
+.trip-inner{ overflow-wrap:break-word; }
+.person-body, .task-body, .check-body, .msg-body, .dash-link-text, .dash-head > div{ min-width:0; }
+.trip-inner.wide{ --col:1100px; }
 .trip-h2{ font-size:24px; margin-bottom:10px; }
 .trip-h2:focus{ outline:none; }
 .trip-notice{
@@ -155,8 +168,8 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .chip.wait{ background:var(--paper-dim); color:var(--ink-soft); }
 
 /* Gear */
-.anon-toggle{ margin-top:10px; }
-.anon-help{ margin-top:2px; }
+.anon-toggle{ margin-top:8px; }
+.anon-help{ margin:2px 0 10px; }
 .board-emails{ margin:4px 0 10px; }
 .avatar.anon{ background:#E6E3DC; color:var(--ink-soft); }
 .chip.anon-who{ background:#F3E6F7; color:#5B2A6E; }
@@ -167,6 +180,12 @@ body.trip-mode .topbar, body.trip-mode .site-footer{ display:none; }
 .dash-link-text span{ font-size:13.5px; color:var(--ink-soft); }
 .stat-tile.static{ cursor:default; }
 .dash-rentals{ margin:12px 0 4px; font-size:14px; }
+.dash-list{ display:grid; grid-template-columns:1fr; gap:12px; align-items:start; }
+.dash-list .dash-trip{ margin:0; }
+@media(min-width:900px){
+  .dash-list{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .trip-inner.wide .stat-grid{ grid-template-columns:repeat(4, 1fr); }
+}
 .dash-trip{ border:1.5px solid var(--line); border-radius:12px; background:var(--white); padding:14px 16px; margin:10px 0; }
 .dash-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px; }
 .dash-bar{ display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--line); gap:2px; }

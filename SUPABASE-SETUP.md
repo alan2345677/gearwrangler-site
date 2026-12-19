@@ -19,7 +19,7 @@ About 15 minutes, once.
 2. Click **New query**. Paste in all of [`supabase/setup.sql`](supabase/setup.sql), then click **Run**.
    - You should see **Setup done**.
 3. Click **New query** again. Paste in all of [`supabase/check.sql`](supabase/check.sql), then click **Run**.
-   - You should see **All checks passed**. It tries 188 things people should and shouldn't be able to do, using made-up people, then deletes them.
+   - You should see **All checks passed**. It tries 192 things people should and shouldn't be able to do, using made-up people, then deletes them.
    - If you see an error instead, copy it and send it to Claude.
 
 ## 3. Sign-in settings
@@ -158,13 +158,28 @@ Venture Fellows, guides, and super admins have a **Program dashboard**. Open it 
 
 At the top are totals for upcoming trips: participants, gear verified, people with no gear yet, and how many of each item people are renting from WLV. Each trip then shows a bar of where its participants stand on gear (verified, changed since checked, to check, changes requested, no gear yet), the crew size, packing lists finished, flights added, 1-1s booked (if those sections are on), rentals, trip board posts, and who's behind on gear. Ended trips are listed last.
 
+## Before launch
+
+A checklist for going live with a new group (for example LGST-2600):
+
+1. **Database up to date.** Run `supabase/setup.sql`, then `supabase/check.sql`. It should say **All checks passed**.
+2. **Sign-in links point at the real site.** Supabase → **Authentication → URL Configuration**: Site URL `https://wlvhandbook.com`, and Redirect URLs include `https://wlvhandbook.com/**` and `https://www.wlvhandbook.com/**`.
+3. **Remove test people.** For each trip: Manage trips → **People** → **Remove** anyone who was only testing (like "Test Case"). Then delete their accounts in **Authentication → Users** if they won't be back.
+4. **Fresh codes.** If the trip's codes were shared during testing, click **Change codes or dates** → **New** for both, and Save. People already on the trip stay on it.
+5. **Trip details.** Check the trip's title and dates (**Change codes or dates**), **Gear list** (with its note for the crew and packing list), **Photo**, and **Sections** (turn off 1-1s or Travel if this trip doesn't use them).
+6. **Trip info.** Join the trip (or open it), go to **Trip info**, and fill in where and when to meet.
+7. **Try it as a participant.** Manage trips → **View as participant**, and click through each tab.
+8. **Board emails** (optional). Set up "Emails about new trip board posts" below, then post a test message and check that it arrives.
+9. **Send the invite.** Manage trips → **Copy invite link**, and send it with the participant code. Send the staff code only to Venture Fellows and guides.
+
 ## Day to day
 
 - **New trip:** Manage trips → Add a trip.
 - **Code leaked:** Manage trips → Change codes or dates → New. People already on the trip stay on it; the old code stops working.
 - **New admin:** Manage trips → Add an admin. **Remove one:** the Remove button next to them. Nobody can remove themselves, so there's always at least one admin.
-- **Who's on a trip:** Table Editor → `members`.
-- **Remove someone from a trip:** delete their row in `members`. They can rejoin only with the code.
+- **Who's on a trip:** Manage trips → the trip's **People** button. It works whether or not you've joined the trip.
+- **Remove someone from a trip:** Manage trips → **People** → **Remove** next to them. (On a trip you've joined, Crew → **Manage** → Remove also works.) Their gear, flights, 1-1, and private messages on that trip are deleted; their trip board posts stay. They can rejoin with the code, so change the codes too if they shouldn't.
+- **Delete someone's account entirely** (for example a test account): first remove them from each trip as above, then in Supabase go to **Authentication → Users**, find their email, and choose **Delete user**.
 - **Delete a trip:** delete its row in `trips` (Table Editor). This also removes its members and messages, so it can't be undone. If it had its own photo, also delete its folder in **Storage → trip-photos**, and its folder in **Storage → gear-photos**.
 - **Someone forgot their password:** they click "Forgot password?" on the sign-in screen.
 
