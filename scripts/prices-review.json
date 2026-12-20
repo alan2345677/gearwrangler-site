@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-19",
+ "checkedOn": "2026-12-20",
  "held": [],
  "notRead": [
   {
@@ -66,6 +66,11 @@
    "id": "osprey-atmos-ag65",
    "name": "Osprey Atmos AG 65",
    "reason": "store refused the check (403)"
+  },
+  {
+   "id": "deuter-aircontact-core-65-10",
+   "name": "Deuter Aircontact Core 65+10",
+   "reason": "page returned an error (404)"
   },
   {
    "id": "osprey-aether-65",
@@ -412,8 +417,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 52,
+  "not_read": 53,
   "not_tracked": 29,
-  "updated": 65
+  "updated": 64
  }
 }
