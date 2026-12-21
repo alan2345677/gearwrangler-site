@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-20",
+ "checkedOn": "2026-12-21",
  "held": [],
  "notRead": [
   {
@@ -66,11 +66,6 @@
    "id": "osprey-atmos-ag65",
    "name": "Osprey Atmos AG 65",
    "reason": "store refused the check (403)"
-  },
-  {
-   "id": "deuter-aircontact-core-65-10",
-   "name": "Deuter Aircontact Core 65+10",
-   "reason": "page returned an error (404)"
   },
   {
    "id": "osprey-aether-65",
@@ -190,6 +185,11 @@
   {
    "id": "arcteryx-beta-pant",
    "name": "Arc'teryx Beta Pant",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "salomon-xultra5-mid",
+   "name": "Salomon X Ultra 5 Mid GTX",
    "reason": "store refused the check (403)"
   },
   {
