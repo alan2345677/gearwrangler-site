@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-23",
+ "checkedOn": "2026-12-24",
  "held": [],
  "notRead": [
   {
@@ -185,6 +185,11 @@
   {
    "id": "arcteryx-beta-pant",
    "name": "Arc'teryx Beta Pant",
+   "reason": "store refused the check (403)"
+  },
+  {
+   "id": "salomon-xultra5-mid",
+   "name": "Salomon X Ultra 5 Mid GTX",
    "reason": "store refused the check (403)"
   },
   {
@@ -412,8 +417,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 52,
+  "not_read": 53,
   "not_tracked": 29,
-  "updated": 65
+  "updated": 64
  }
 }
