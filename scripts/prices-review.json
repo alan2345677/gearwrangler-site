@@ -1,5 +1,5 @@
 {
- "checkedOn": "2026-12-25",
+ "checkedOn": "2026-12-26",
  "held": [],
  "notRead": [
   {
@@ -80,7 +80,7 @@
   {
    "id": "montbell-versalite",
    "name": "Montbell Versalite",
-   "reason": "no connection"
+   "reason": "page returned an error (503)"
   },
   {
    "id": "patagonia-torrentshell-3l",
