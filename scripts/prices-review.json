@@ -1,5 +1,5 @@
 {
- "checkedOn": "2027-01-01",
+ "checkedOn": "2027-01-02",
  "held": [],
  "notRead": [
   {
@@ -56,6 +56,11 @@
    "id": "osprey-exos-58",
    "name": "Osprey Exos 58",
    "reason": "store refused the check (403)"
+  },
+  {
+   "id": "granitegear-crown3-60",
+   "name": "Granite Gear Crown3 60",
+   "reason": "no connection"
   },
   {
    "id": "gregory-baltoro-75",
@@ -412,8 +417,8 @@
  ],
  "summary": {
   "held": 0,
-  "not_read": 52,
+  "not_read": 53,
   "not_tracked": 29,
-  "updated": 65
+  "updated": 64
  }
 }
